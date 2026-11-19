@@ -167,6 +167,13 @@ require('./lib/shop-schema')(db);   // 온라인몰 테이블(회원·장바구�
 const tableCols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
 function addColumn(table, name, decl) { if (!tableCols(table).includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${decl}`); }
 addColumn('admins', 'role', "TEXT NOT NULL DEFAULT 'dev'");   // dev=전체 · shop=업체 운영자
+// 주문 처리 단계 시각·관리자 메모·처리 기록(2026-11-19)
+for (const c of ['ready_at', 'shipped_at', 'done_at', 'canceled_at']) addColumn('orders', c, 'INTEGER');
+addColumn('orders', 'admin_memo', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS order_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL, by_admin TEXT, action TEXT NOT NULL, detail TEXT);
+CREATE INDEX IF NOT EXISTS idx_order_logs ON order_logs(order_id, at);`);
 addColumn('products', 'ready_today', 'INTEGER DEFAULT 0');   // 오늘 출발(즉시 수령) 표시
 addColumn('products', 'karat_option', 'INTEGER DEFAULT 0');  // 주얼리: 14K 기준 등록 + 18K 선택(중량 ×1.2)
 addColumn('products', 'stone_json', 'TEXT');                 // 스톤 옵션 [{name,add}] 모이사나이트·랩다이아 등

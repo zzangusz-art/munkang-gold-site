@@ -10,34 +10,6 @@ const router = express.Router();
 const n = (v, d = 0) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? d : Number(v));
 const STATUS = ['pending', 'paid', 'ready', 'shipping', 'done', 'cancel', 'refund'];
 
-// ── 주문 ──
-router.get('/orders', (req, res) => {
-  const status = STATUS.includes(req.query.status) ? req.query.status : '';
-  const q = String(req.query.q || '').trim();
-  let sql = 'SELECT * FROM orders WHERE 1=1'; const args = [];
-  if (status) { sql += ' AND status=?'; args.push(status); }
-  if (q) { sql += ' AND (order_no LIKE ? OR buyer_name LIKE ? OR buyer_phone LIKE ?)'; args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
-  sql += ' ORDER BY id DESC LIMIT 200';
-  const rows = db.prepare(sql).all(...args).map((o) => ({ ...o, items: cart.orderItems(o.id) }));
-  const counts = Object.fromEntries(db.prepare('SELECT status, COUNT(*) c FROM orders GROUP BY status').all().map((r) => [r.status, r.c]));
-  res.json({ rows, counts, sum: db.prepare("SELECT IFNULL(SUM(total),0) t FROM orders WHERE status NOT IN ('cancel','refund')").get().t });
-});
-router.post('/orders/:id', (req, res) => {
-  const b = req.body || {};
-  const o = db.prepare('SELECT * FROM orders WHERE id=?').get(req.params.id);
-  if (!o) return res.status(404).json({ error: '주문을 찾을 수 없습니다.' });
-  if (b.status && STATUS.includes(b.status) && b.status !== o.status) {
-    db.prepare('UPDATE orders SET status=?, updated_at=? WHERE id=?').run(b.status, now(), o.id);
-    if (b.status === 'paid' && !o.paid_at) cart.markPaid(o, {});
-    if ((b.status === 'cancel' || b.status === 'refund') && o.member_id && o.point_used) memberLib.addPoints(o.member_id, o.point_used, '주문 취소 환원', o.order_no);
-  }
-  if ('courier' in b || 'tracking_no' in b) {
-    db.prepare('UPDATE orders SET courier=?, tracking_no=?, updated_at=? WHERE id=?')
-      .run(String(b.courier || o.courier || '').slice(0, 30), String(b.tracking_no || o.tracking_no || '').slice(0, 40), now(), o.id);
-  }
-  res.json({ ok: true, order: db.prepare('SELECT * FROM orders WHERE id=?').get(o.id) });
-});
-
 // ── 회원 ──
 router.get('/members', (req, res) => {
   const q = String(req.query.q || '').trim();
@@ -168,7 +140,7 @@ router.post('/home-faq', (req, res) => {
 });
 
 // ── 쇼핑 설정 ──
-const SHOP_KEYS = ['hidden_categories', 'shop_mode', 'max_product_price', 'card_max_amount', 'shipping_fee', 'free_ship_over', 'point_rate_pct', 'bank_info', 'popular_keywords', 'pg_client_key', 'pg_secret_key'];
+const SHOP_KEYS = ['ship_delay_days', 'hidden_categories', 'shop_mode', 'max_product_price', 'card_max_amount', 'shipping_fee', 'free_ship_over', 'point_rate_pct', 'bank_info', 'popular_keywords', 'pg_client_key', 'pg_secret_key'];
 router.get('/shop-settings', (req, res) => {
   const { getSetting } = require('../db');
   const settings = require('../lib/settings');

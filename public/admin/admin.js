@@ -1,180 +1,392 @@
-/* 문강금은 관리자 SPA */
+/* 문강금은 관리자 SPA — 잠스쿨 관리자 구조 참고(2026-11-19): 묶음 메뉴 · 홈 '처리할 일' · 날짜별 결제 주문 · 주문 상세(단계·송장·환불·메모·기록) */
 (function () {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s); const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const fmt = (n) => (n === null || n === undefined || n === '') ? '-' : Number(n).toLocaleString('ko-KR');
+  const num = (n) => (+n || 0).toLocaleString('ko-KR');
   const dt = (ts) => ts ? new Date(ts * 1000).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-';
   const d8 = (ts) => ts ? new Date(ts * 1000).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' }) : '-';
+  const hm = (ts) => new Date(ts * 1000).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
+  const kday = (ts) => new Date(ts * 1000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+  const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+  const dayTitle = (d) => { const x = new Date(d + 'T12:00:00+09:00'); return `${x.getUTCMonth() + 1}월 ${x.getUTCDate()}일 (${'일월화수목금토'[x.getUTCDay()]})`; };
   const TL = { report: '금시세 리포트', product: '제품 소개', guide: '금 거래 가이드', trend: '금 시장 동향' };
   const CAT = { goldbar: '골드바', silverbar: '실버바', women: '순금 여성', men: '순금 남성', baby: '순금 아기', gift: '순금 기념품', jewelry: '주얼리(14K·18K)' };
   const IK = { sell: '금·은 팔기', buy: '구매', visit: '출장 매입', consult: '상담' };
+  const OL = { pending: '입금 대기', paid: '결제 완료', ready: '상품 준비 중', shipping: '배송 중', done: '배송 완료', cancel: '취소', refund: '환불' };
+  const OTAG = { pending: 'warn', paid: 'gold', ready: 'gold', shipping: 'ok', done: '', cancel: 'bad', refund: 'bad' };
 
+  let ME = null; let BADGE = {};
   async function api(p, opt = {}) {
-    const r = await fetch('/api/admin' + p, { headers: opt.body && !(opt.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}, ...opt, body: opt.body && !(opt.body instanceof FormData) ? JSON.stringify(opt.body) : opt.body });
-    if (r.status === 401) { showLogin(); throw new Error('로그인 필요'); }
+    const isForm = opt.body instanceof FormData;
+    const r = await fetch('/api/admin' + p, { ...opt, headers: opt.body && !isForm ? { 'Content-Type': 'application/json' } : {}, body: opt.body && !isForm ? JSON.stringify(opt.body) : opt.body });
+    if (r.status === 401) { ME = null; loginView(); throw new Error('로그인이 필요합니다.'); }
     const ct = r.headers.get('content-type') || ''; const j = ct.includes('json') ? await r.json() : await r.text();
     if (!r.ok) throw new Error(j.error || r.statusText);
     return j;
   }
-  let toastT; function toast(m, err) { const t = $('#toast'); t.textContent = m; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, err ? 6000 : 3000); }
+  let toastT; function toast(m, err) { const t = $('#toast'); t.textContent = m; t.className = err ? 'on err' : 'on'; clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, err ? 6000 : 3000); }
   function modal(html) { $('#modalBody').innerHTML = html; $('#modal').hidden = false; }
   function closeModal() { $('#modal').hidden = true; }
   $('#modalClose').onclick = closeModal; $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
   const busy = async (btn, fn) => { btn.disabled = true; const t = btn.textContent; btn.textContent = '처리 중…'; try { await fn(); } catch (e) { toast(e.message, true); } finally { btn.disabled = false; btn.textContent = t; } };
-
-  function showLogin() { $('#login').hidden = false; $('#app').hidden = true; }
-  $('#loginForm').onsubmit = async (e) => { e.preventDefault(); const f = new FormData(e.target); try { await api('/login', { method: 'POST', body: { id: f.get('id'), pw: f.get('pw') } }); boot(); } catch (err) { $('#loginMsg').textContent = err.message; } };
-  $('#logout').onclick = async () => { await api('/logout', { method: 'POST' }); showLogin(); };
-
   const views = {};
-  const DEV_ONLY = ['posts', 'auto', 'plan', 'reports', 'audit', 'settings'];
-  // 업체 운영자(role=shop)는 매장 운영 메뉴만 본다
-  function applyRole(admin) {
-    const role = (admin && admin.role) || 'dev';
-    document.body.dataset.role = role;
-    if (role !== 'shop') return;
-    DEV_ONLY.forEach(v => { const a = $(`#menu a[data-v=${v}]`); if (a) a.remove(); });
-    const cur = location.hash.slice(1);
-    if (DEV_ONLY.includes(cur)) location.hash = 'dash';
+
+  // ── 메뉴(글자만, 묶음별) ──
+  const NAV = [
+    ['현황', [['', '홈'], ['traffic', '방문·유입'], ['orders', '결제 주문', 'ship'], ['inquiries', '예약·문의', 'inq'], ['qna', '1:1 문의', 'qna'], ['members', '회원']]],
+    ['시세·상품', [['quotes', '오늘 시세'], ['products', '상품 관리']]],
+    ['사이트 꾸미기', [['shop', '배너·쇼핑몰 설정'], ['notice', '공지·후기·유튜브']]],
+  ];
+  const OWNER_NAV = [['posts', '블로그'], ['auto', '자동발행'], ['plan', '4주 실행계획'], ['reports', '리포트·스크린샷'], ['audit', '기술 감사'], ['settings', '사이트 설정']];
+  const DEV_ONLY = OWNER_NAV.map(x => x[0]);
+  const TITLES = {
+    '': ['홈', ''], traffic: ['방문·유입', '사람 방문과 AI·검색 크롤러 기록입니다. 줄을 누르면 세부 내역이 열립니다.'],
+    orders: ['결제 주문', ''], inquiries: ['예약·문의', '매장 방문·매입 예약과 상담 문의입니다. 연락한 뒤 상태를 바꿔 두세요.'],
+    qna: ['1:1 문의', '회원이 남긴 문의입니다. 답을 저장하면 손님 마이페이지에 바로 보입니다.'], members: ['회원', ''],
+    quotes: ['오늘 시세', ''], products: ['상품 관리', ''], shop: ['배너·쇼핑몰 설정', ''], notice: ['공지·후기·유튜브', ''],
+    posts: ['블로그', ''], auto: ['자동발행', ''], plan: ['4주 실행계획', ''], reports: ['리포트·스크린샷', ''], audit: ['기술 감사', ''], settings: ['사이트 설정', ''],
+    me: ['내 계정', '비밀번호를 바꿉니다. 처음 받은 비밀번호는 꼭 바꿔 주세요.'],
+  };
+  const route = () => location.hash.replace(/^#\/?/, '').split('/');
+  const isOwner = () => ME && ME.role !== 'shop';
+
+  function shell() {
+    const link = ([k, t, b]) => `<a href="#/${k}" data-k="${k}">${t}${b ? `<span class="nb" data-b="${b}" hidden></span>` : ''}</a>`;
+    $('#app').innerHTML = `<div class="shell"><aside class="side" id="side"><a class="brand" href="#/"><img src="/img/logo-dark.png" alt="문강금은"><span>관리자</span></a>
+      <button class="navbtn" id="navbtn" type="button" aria-expanded="false" aria-controls="side-nav"><span>메뉴</span></button>
+      <nav id="side-nav">${NAV.map(([g, list]) => `<p class="grp">${g}</p>${list.map(link).join('')}`).join('')}
+        ${isOwner() ? `<p class="grp own">총괄 관리자 전용</p>${OWNER_NAV.map(link).join('')}` : ''}
+        <div class="bottom">${link(['me', '내 계정'])}<a href="/" target="_blank" rel="noopener">사이트 보기 ↗</a><a href="#" id="logout">로그아웃</a></div></nav>
+      <p class="who"><b>${esc(ME.name || ME.login_id)}</b>${ME.role === 'shop' ? '문강금은 관리자' : '총괄 관리자'} · ${esc(ME.login_id)}</p></aside>
+      <main class="main"><div class="top" id="top"></div><div id="view"></div></main></div>`;
+    $('#navbtn').onclick = () => { const open = $('#side').classList.toggle('open'); $('#navbtn').setAttribute('aria-expanded', open); $('#navbtn span').textContent = open ? '닫기' : '메뉴'; };
+    $('#side-nav').addEventListener('click', e => { if (e.target.closest('a')) { $('#side').classList.remove('open'); $('#navbtn span').textContent = '메뉴'; } });
+    $('#logout').onclick = async e => { e.preventDefault(); await api('/logout', { method: 'POST' }).catch(() => {}); ME = null; loginView(); };
   }
-  async function go(v) {
-    if (document.body.dataset.role === 'shop' && DEV_ONLY.includes(v)) v = 'dash'; location.hash = v; $$('#menu a').forEach(a => a.classList.toggle('active', a.dataset.v === v)); $('#view').innerHTML = '<p class="muted">불러오는 중…</p>'; try { await views[v](); } catch (e) { $('#view').innerHTML = `<p class="up">${esc(e.message)}</p>`; } }
-  $$('#menu a').forEach(a => a.onclick = () => go(a.dataset.v));
-  window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (views[v] && !$(`#menu a[data-v=${v}]`).classList.contains('active')) go(v); });
-  // 비밀번호 변경 — 모든 관리자 계정 공통(왼쪽 아래)
-  $('#myPw').onclick = () => {
-    modal(`<h2>비밀번호 변경</h2><form class="form" id="myPwForm"><label>새 비밀번호 (8자 이상) <input name="pw" type="password" minlength="8" required autocomplete="new-password"></label>
-<label>한 번 더 입력 <input name="pw2" type="password" minlength="8" required autocomplete="new-password"></label><button class="btn primary">변경</button></form>`);
-    $('#myPwForm').onsubmit = async (e) => {
+  function setTop(title, o = {}) {
+    $('#top').innerHTML = `<div class="tt">${o.back ? `<a class="back" href="${o.back[0]}">← ${esc(o.back[1])}</a>` : ''}<h1>${esc(title)}</h1>${o.desc ? `<p>${o.desc}</p>` : ''}</div>${o.tool ? `<div class="tool">${o.tool}</div>` : ''}`;
+  }
+  function paintNav() {
+    const cur = route()[0] || '';
+    $$('#side-nav a[data-k]').forEach(a => a.classList.toggle('on', a.dataset.k === cur));
+    $$('#side-nav [data-b]').forEach(s => { const n = BADGE[s.dataset.b] || 0; s.hidden = !n; s.textContent = n; });
+  }
+  async function refreshBadges() {
+    try { const d = await api('/home-dash'); BADGE = { ship: d.todo.paid + d.todo.pending, inq: d.todo.inquiries, qna: d.todo.qna }; paintNav(); return d; } catch (_) { return null; }
+  }
+  async function go() {
+    if (!ME) return;
+    const r = route(); const v = r[0] || '';
+    if (ME.role === 'shop' && DEV_ONLY.includes(v)) { location.hash = '#/'; return; }
+    const fn = v === '' ? views.home : views[v];
+    if (!fn || v === 'home') { location.hash = '#/'; return; }
+    paintNav(); closeModal();
+    const T = TITLES[v] || [v, '']; setTop(T[0], { desc: T[1] });
+    $('#view').innerHTML = '<p class="help">불러오는 중…</p>'; window.scrollTo(0, 0);
+    try {
+      await fn(r.slice(1));
+      const h = $('#view > h1:first-child');   // 기존 화면의 제목 옆 설명을 위 머리말로
+      if (h && !T[1]) { const sp = h.querySelector('.muted, .small'); if (sp) setTop(T[0], { desc: esc(sp.textContent.trim()) }); }
+    } catch (e) { $('#view').innerHTML = `<div class="box bad">${esc(e.message)}</div>`; }
+  }
+  window.addEventListener('hashchange', go);
+
+  function loginView() {
+    $('#app').innerHTML = `<div class="login-wrap"><div class="login-art" style="background-image:url(/img/store.jpg)"><b>문강금은</b><p>종로3가 금거래소 · 홈페이지 관리자</p></div>
+      <form class="login" id="lf"><img src="/img/logo-dark.png" alt="문강금은"><h1>관리자 로그인</h1><p class="sub">받은 아이디와 비밀번호를 넣어 주세요.</p>
+      <label for="lid">아이디</label><input type="text" id="lid" autocomplete="username" autocapitalize="off" required>
+      <label for="lpw">비밀번호</label><input type="password" id="lpw" autocomplete="current-password" required>
+      <div class="actions"><button class="btn pri block">로그인</button></div><p class="help" id="lerr" role="alert"></p></form></div>`;
+    $('#lf').onsubmit = async e => {
       e.preventDefault();
-      if (e.target.pw.value !== e.target.pw2.value) return toast('두 비밀번호가 다릅니다.', true);
-      try { await api('/password', { method: 'POST', body: { pw: e.target.pw.value } }); closeModal(); toast('비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 쓰세요.'); }
-      catch (err) { toast(err.message, true); }
+      try { await api('/login', { method: 'POST', body: { id: $('#lid').value, pw: $('#lpw').value } }); await boot(); }
+      catch (err) { $('#lerr').textContent = err.message; }
     };
+    $('#lid').focus();
+  }
+  async function boot() {
+    let me; try { me = await api('/me'); } catch (_) { return; }
+    ME = me.admin || {}; shell(); await go(); refreshBadges();
+  }
+
+  // ── 그래프 도우미 ──
+  const nice = (m) => { const p = 10 ** Math.floor(Math.log10(Math.max(1, m))); return [1, 2, 2.5, 5, 10].map(x => x * p).find(x => x >= m); };
+  const short = (v) => v >= 100000000 ? `${Math.round(v / 10000000) / 10}억` : v >= 10000 ? `${Math.round(v / 1000) / 10}만` : num(v);
+  function chart(days, key, o) {
+    const W = 760, H = 210, L = 46, R = 8, T = 12, B = 26;
+    const vals = days.map(d => d[key] || 0);
+    const max = nice(Math.max(o.min || 4, ...vals));
+    const bw = (W - L - R) / days.length, y = v => T + (H - T - B) * (1 - v / max), cx = i => L + i * bw + bw / 2;
+    const grid = [0, .5, 1].map(f => `<line x1="${L}" x2="${W - R}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#EFEBE3"/><text x="${L - 8}" y="${y(max * f) + 4}" text-anchor="end">${short(max * f)}</text>`).join('');
+    const marks = o.type === 'line'
+      ? `<polyline points="${vals.map((v, i) => `${cx(i)},${y(v)}`).join(' ')}" fill="none" stroke="${o.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>${vals.map((v, i) => `<circle cx="${cx(i)}" cy="${y(v)}" r="3.2" fill="#fff" stroke="${o.color}" stroke-width="2"/>`).join('')}`
+      : vals.map((v, i) => { const w = Math.min(26, bw * .6); return `<rect x="${cx(i) - w / 2}" y="${y(v)}" width="${w}" height="${Math.max(0, H - B - y(v))}" rx="3" fill="${o.color}"/>`; }).join('');
+    const labels = days.map((d, i) => (i % 2 === (days.length - 1) % 2) ? `<text x="${cx(i)}" y="${H - 8}" text-anchor="middle">${md(d.date)}</text>` : '').join('');
+    const hits = days.map((d, i) => `<rect class="hit" x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent" data-t="${esc(`${md(d.date)} · ${o.label} <b>${num(vals[i])}${o.unit}</b>${o.extra ? o.extra(d) : ''}`)}"/>`).join('');
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label)} 날짜별 그래프">${grid}${marks}${labels}${hits}</svg>`;
+  }
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; document.body.appendChild(tip);
+  document.addEventListener('mousemove', e => {
+    const h = e.target.closest && e.target.closest('.hit');
+    if (!h) { tip.hidden = true; return; }
+    tip.innerHTML = h.dataset.t; tip.hidden = false;
+    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 10, e.clientX + 14) + 'px'; tip.style.top = (e.clientY - tip.offsetHeight - 10) + 'px';
+  });
+  const delta = (a, b, unit, word) => {
+    if (!a && !b) return `<small>${word} 0${unit}</small>`;
+    if (!b) return `<small><i class="dl up">▲ 새로</i>${word} 0${unit}</small>`;
+    const p = Math.round((a - b) / b * 1000) / 10;
+    return `<small><i class="dl ${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p)}%</i>${word} ${num(b)}${unit}</small>`;
   };
-  async function boot() { try { const me = await api('/me'); applyRole(me.admin); $('#login').hidden = true; $('#app').hidden = false; const v = location.hash.slice(1); go(DEV_ONLY.includes(v) && document.body.dataset.role === 'shop' ? 'dash' : (v || 'dash')); } catch (_) { showLogin(); } }
-
-  // ── 대시보드 ──
-  // ===== 대시보드 (시세·주문·회원·유입) 2026-10-08 =====
-  const OST2 = { pending: '입금 대기', paid: '결제 완료', ready: '상품 준비', shipping: '배송 중', done: '배송 완료', cancel: '취소', refund: '환불' };
-  let trafficDays = 7;
-
-  function trafficCard(tr) {
-    const bar = (rows, type) => rows.length ? `<table class="drill"><tbody>${rows.map(r => {
-      const pct = tr.total ? Math.round(r.count / Math.max(1, rows[0].count) * 100) : 0;
-      return `<tr data-drill="${type}" data-key="${esc(r.key)}"><td class="dk">${esc(r.key)}</td><td class="dbar"><i style="width:${pct}%"></i></td><td class="num">${fmt(r.count)}</td></tr>`;
-    }).join('')}</tbody></table>` : '<p class="muted small">아직 기록이 없습니다.</p>';
-    const spark = tr.daily.length ? `<div class="spark">${tr.daily.map(d => {
-      const max = Math.max(1, ...tr.daily.map(x => x.human));
-      return `<i title="${d.date} 사람 ${d.human} · AI ${d.ai} · 검색 ${d.search}" style="height:${Math.round(6 + d.human / max * 30)}px"></i>`;
-    }).join('')}</div>` : '';
-    return `<div class="card"><div class="toolbar"><h3 style="margin:0">방문 유입</h3><span class="sp"></span>
-      ${[1, 7, 30].map(d => `<button class="btn sm ${trafficDays === d ? 'primary' : ''}" data-days="${d}">${d === 1 ? '오늘' : d + '일'}</button>`).join('')}</div>
-      <p class="small muted">${tr.from} ~ ${tr.to} · 사람 <b>${fmt(tr.byAgent.human || 0)}</b> · AI 크롤러 <b>${fmt(tr.byAgent['ai-bot'] || 0)}</b> · 검색 크롤러 <b>${fmt(tr.byAgent['search-bot'] || 0)}</b></p>
-      ${spark}
-      <div class="grid g2" style="margin-top:10px">
-        <div><h4>유입 채널</h4>${bar(tr.channels, 'channel')}</div>
-        <div><h4>많이 본 페이지</h4>${bar(tr.pages, 'page')}</div>
-      </div>
-      <div class="grid g2" style="margin-top:10px">
-        <div><h4>AI 답변엔진 크롤러</h4>${bar(tr.aiBots, 'bot')}</div>
-        <div><h4>검색엔진 크롤러</h4>${bar(tr.searchBots, 'bot')}</div>
-      </div>
-      <p class="small muted">행을 누르면 어떤 페이지로 들어왔는지, 어떤 날에 들어왔는지 자세히 볼 수 있습니다.</p></div>`;
+  const PAGE_NAME = { '/': '첫 화면', '/products': '전체 상품', '/price': '오늘의 금시세', '/sell': '금·은 팔기', '/cart': '장바구니', '/checkout': '주문서', '/blog': '금 정보(블로그)', '/about': '문강금은 소개', '/faq': '자주 묻는 질문', '/cs': '고객센터', '/login': '로그인', '/signup': '회원가입', '/mypage': '마이페이지', '/order-lookup': '주문 조회' };
+  const pageName = (p) => `${esc(PAGE_NAME[p] || (p.startsWith('/products/') ? '상품 · ' + p.slice(10) : p.startsWith('/blog/') ? '글 · ' + p.slice(6) : p))}${PAGE_NAME[p] ? ` <span class="sub">${esc(p)}</span>` : ''}`;
+  function bars(rows, total, type, name = (k) => esc(k)) {
+    if (!rows.length) return '<p class="empty">아직 기록이 없습니다.</p>';
+    const max = rows[0].count || 1;
+    return `<table class="list"><tbody>${rows.map(r => `<tr ${type ? `class="drill" data-drill="${type}" data-key="${esc(r.key)}"` : ''}><td>${name(r.key)}</td><td class="bar-td"><div class="bar"><span><i style="width:${Math.max(2, r.count / max * 100)}%"></i></span><em>${num(r.count)}</em></div></td><td class="r sub">${total ? Math.round(r.count / total * 1000) / 10 + '%' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
 
-  function bindTraffic() {
-    $$('[data-days]').forEach(b => b.onclick = async () => { trafficDays = Number(b.dataset.days); views.dash(); });
-    $$('[data-drill]').forEach(tr2 => tr2.onclick = async () => {
-      const type = tr2.dataset.drill, key = tr2.dataset.key;
-      const d = await api(`/traffic/drill?type=${type}&key=${encodeURIComponent(key)}&days=${trafficDays}`);
-      modal(`<h2>${esc(d.title)}</h2><p class="muted small">최근 ${trafficDays === 1 ? '오늘' : trafficDays + '일'} · 방문 ${fmt(d.total)}회</p>
-${d.groups.map(g2 => `<h4>${esc(g2.label)}</h4>${g2.rows.length ? `<div class="tbl"><table><tbody>${g2.rows.map(r => `<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.count)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">기록 없음</p>'}`).join('')}`);
-    });
-  }
-
-  views.dash = async () => {
-    const d = await api('/shop-dash');
-    $('#inqBadge').hidden = !d.inquiries.new; $('#inqBadge').textContent = d.inquiries.new;
-    const o = d.orders, m = d.members, q = d.quotes;
-    const gold = q.rows.find(r => r.code === 'au999') || {};
-    const waiting = (o.byStatus.pending || 0) + (o.byStatus.paid || 0) + (o.byStatus.ready || 0);
-    $('#view').innerHTML = `<h1>대시보드 <span class="muted small">${d.today} 기준</span></h1>
-<div class="grid g4">
-  <div class="kpi gold"><b>${fmt(gold.buy)}</b><span>순금 매입가(원/돈) · ${esc(q.updatedText)} 기준</span></div>
-  <div class="kpi"><b>${fmt(o.todayCount)}건</b><span>오늘 주문 · 결제 ${fmt(o.todaySum)}원</span></div>
-  <div class="kpi ${waiting ? 'warn' : ''}"><b>${fmt(waiting)}건</b><span>처리할 주문(입금대기·준비·발송 전)</span></div>
-  <div class="kpi"><b>${fmt(m.total)}명</b><span>회원 · 최근 7일 +${fmt(m.week)}명</span></div>
+  // ── 홈: 처리할 일 ──
+  let OF = { period: '30', stage: 'all', q: '', from: '', to: '' };
+  views.home = async () => {
+    const d = await api('/home-dash');
+    BADGE = { ship: d.todo.paid + d.todo.pending, inq: d.todo.inquiries, qna: d.todo.qna }; paintNav();
+    setTop(`${ME.name || '문강금은'}님, 안녕하세요`, { desc: '오늘 방문과 결제, 처리할 일을 한눈에 봅니다. 숫자 아래 ▲▼는 어제(또는 직전 7일)와 비교한 증감입니다.' });
+    const k = d.kpi, t = d.todo;
+    const todo = [['pending', '입금 확인 대기', t.pending, '#/orders'], ['paid', '발주 확인 전', t.paid, '#/orders'], ['ready', '송장 입력 전', t.ready, '#/orders'],
+      ['delayed', '출고 지연', t.delayed, '#/orders', true], ['', '1:1 문의 답변 대기', t.qna, '#/qna', true], ['', '새 예약·문의', t.inquiries, '#/inquiries', true]];
+    const gold = d.gold || {};
+    $('#view').innerHTML = `
+<div class="kpis">
+  <div class="kpi"><span>오늘 방문</span><b>${num(k.visitsToday)}회</b>${delta(k.visitsToday, k.visitsYesterday, '회', '어제')}</div>
+  <div class="kpi"><span>최근 7일 방문</span><b>${num(k.visits7)}회</b>${delta(k.visits7, k.visitsPrev7, '회', '직전 7일')}</div>
+  <div class="kpi"><span>오늘 결제</span><b>${num(k.paidToday.c)}건</b>${delta(k.paidToday.t, k.paidYesterday.t, '원', '어제')}<br><small>${num(k.paidToday.t)}원</small></div>
+  <div class="kpi"><span>발송 전 주문</span><b>${num(k.toShip)}건</b><small><a href="#/orders" data-stage="todo">보낼 주문 보기 →</a></small></div>
 </div>
-
-<div class="grid g2" style="margin-top:14px">
-  <div class="card"><div class="toolbar"><h3 style="margin:0">오늘 시세</h3><span class="sp"></span><span class="pill ${q.source === 'manual' ? 'ok' : 'warn'}">${q.source === 'manual' ? '수기 입력' : '자동 수집'}</span></div>
-    <div class="tbl"><table><thead><tr><th>종목</th><th class="num">매입가</th><th class="num">판매가</th><th class="num">전일 대비</th></tr></thead><tbody>
-    ${q.rows.map(r => `<tr><td>${esc(r.name)}</td><td class="num">${fmt(r.buy)}</td><td class="num">${r.sell ? fmt(r.sell) : '-'}</td><td class="num ${r.diff > 0 ? 'up' : r.diff < 0 ? 'down' : ''}">${r.diff ? (r.diff > 0 ? '▲' : '▼') + fmt(Math.abs(r.diff)) : '-'}</td></tr>`).join('')}
-    </tbody></table></div>
-    <p class="small muted">단위 원/돈(3.75g) · 저장하면 홈·상품 가격에 바로 반영됩니다.</p>
-    <div class="toolbar"><button class="btn primary sm" onclick="location.hash='quotes'">오늘 시세 입력 →</button></div></div>
-
-  <div class="card"><div class="toolbar"><h3 style="margin:0">주문 현황</h3><span class="sp"></span><button class="btn sm" onclick="location.hash='orders'">주문 관리 →</button></div>
-    <p class="small muted">최근 7일 ${fmt(o.week)}건 · 결제 ${fmt(o.weekSum)}원</p>
-    <p>${Object.entries(OST2).map(([k, v]) => `<span class="pill ${k === 'pending' && o.byStatus.pending ? 'warn' : ''}">${v} ${fmt(o.byStatus[k] || 0)}</span>`).join(' ')}</p>
-    <div class="tbl"><table><thead><tr><th>주문번호</th><th>주문자</th><th class="num">금액</th><th>상태</th></tr></thead><tbody>
-    ${o.recent.map(r => `<tr><td class="small">${esc(r.order_no)}<br><span class="muted">${dt(r.created_at)}</span></td><td class="small">${esc(r.buyer_name)}<br><span class="muted">${r.receive_method === 'pickup' ? '매장수령' : '택배'}</span></td><td class="num">${fmt(r.total)}</td><td class="small">${OST2[r.status] || r.status}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">주문이 없습니다.</td></tr>'}
-    </tbody></table></div></div>
+<div class="card"><h2>처리할 일</h2><p class="h-sub">숫자가 있는 칸을 누르면 해당 목록으로 갑니다. 빨간 칸은 먼저 처리해 주세요.</p>
+  <div class="todo-list">${todo.map(([st, label, n, href, red]) => `<a href="${href}" ${st ? `data-stage="${st}"` : ''} class="${!n ? 'zero' : red ? 'warn' : ''}"><span>${label}</span><b>${num(n)}건</b></a>`).join('')}</div></div>
+<div class="cols">
+  <div class="card"><div class="ch"><div><h2>방문</h2><p class="h-sub">최근 14일 · 사람 방문(페이지 조회) 수 · 그래프에 마우스를 올리면 그날 숫자</p></div><a class="btn sm" href="#/traffic">자세히</a></div>
+    ${chart(d.series, 'visits', { type: 'line', color: '#1A1712', label: '방문', unit: '회' })}</div>
+  <div class="card"><div class="ch"><div><h2>결제 금액</h2><p class="h-sub">최근 14일 결제 완료(취소·환불 제외) · 합계 ${num(d.series.reduce((a, x) => a + x.paid, 0))}원</p></div><a class="btn sm" href="#/orders">자세히</a></div>
+    ${chart(d.series, 'paid', { type: 'bar', color: '#B08A2E', label: '결제', unit: '원', min: 100000, extra: (x) => ` · ${x.orders}건` })}</div>
 </div>
-
-<div class="grid g2">
-  <div class="card"><div class="toolbar"><h3 style="margin:0">회원 현황</h3><span class="sp"></span><button class="btn sm" onclick="location.hash='members'">회원 관리 →</button></div>
-    <p>전체 <b>${fmt(m.total)}명</b> · 최근 7일 가입 <b>${fmt(m.week)}명</b> · 구매 경험 <b>${fmt(m.buyers)}명</b> · 적립금 잔액 <b>${fmt(m.points)}원</b></p>
-    <div class="tbl"><table><thead><tr><th>이름</th><th>이메일</th><th>가입일</th><th class="num">적립금</th></tr></thead><tbody>
-    ${m.recent.map(r => `<tr><td>${esc(r.name)}</td><td class="small">${esc(r.email)}</td><td class="small">${d8(r.created_at)}</td><td class="num">${fmt(r.points)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">가입한 회원이 없습니다.</td></tr>'}
-    </tbody></table></div>
-    ${d.qna.open ? `<p class="small"><span class="pill warn">답변 대기 1:1 문의 ${d.qna.open}건</span> <button class="btn sm" onclick="location.hash='shop'">답변하러 가기 →</button></p>` : ''}</div>
-
-  ${trafficCard(d.traffic)}
+<div class="cols">
+  <div class="card"><div class="ch"><div><h2>최근 결제 주문</h2><p class="h-sub">최근 14일 중 5건</p></div><a class="btn sm" href="#/orders">결제 주문</a></div>
+    ${d.recent.length ? `<table class="list rtbl"><thead><tr><th>결제 시각</th><th>상품</th><th class="r">금액</th><th>단계</th></tr></thead><tbody>${d.recent.map(o => `<tr><td class="nw">${dt(o.paid_at)}</td><td><a href="#/orders/${o.id}">${esc(o.items[0] || '')}${o.items.length > 1 ? ` 외 ${o.items.length - 1}` : ''}</a><br><span class="sub">${esc(o.buyer_name)}</span></td><td class="r nw">${num(o.total)}원</td><td><span class="tag ${OTAG[o.status] || ''}">${OL[o.status] || o.status}</span></td></tr>`).join('')}</tbody></table>` : '<p class="empty">최근 14일 결제 주문이 없습니다.</p>'}</div>
+  <div class="card"><div class="ch"><div><h2>어디서 왔나</h2><p class="h-sub">최근 7일 유입 경로 상위 5개</p></div><a class="btn sm" href="#/traffic">방문·유입</a></div>
+    ${bars(d.channels, d.channelTotal, '')}</div>
+</div>
+<div class="cols">
+  <div class="card"><div class="ch"><div><h2>오늘 시세</h2><p class="h-sub">순금 24K · 원/돈(3.75g) · ${esc(gold.updated || '')} 기준 · ${gold.source === 'manual' ? '직접 입력' : '자동 수집'}</p></div><a class="btn sm pri" href="#/quotes">시세 입력</a></div>
+    <table class="list kv"><tbody><tr><th>내가 살 때(판매가)</th><td><b>${gold.sell ? num(gold.sell) + '원' : '문의'}</b></td></tr><tr><th>내가 팔 때(매입가)</th><td><b>${num(gold.buy)}원</b> ${gold.diff ? `<span class="${gold.diff > 0 ? 'up' : 'down'}">${gold.diff > 0 ? '▲' : '▼'} ${num(Math.abs(gold.diff))}</span>` : ''}</td></tr></tbody></table></div>
+  <div class="card"><div class="ch"><div><h2>회원</h2><p class="h-sub">가입 회원과 오늘 가입</p></div><a class="btn sm" href="#/members">회원</a></div>
+    <table class="list kv"><tbody><tr><th>전체 회원</th><td><b>${num(d.members.total)}명</b></td></tr><tr><th>오늘 가입</th><td><b>${num(d.members.today)}명</b></td></tr></tbody></table></div>
 </div>`;
-    bindTraffic();
+    $$('#view [data-stage], #view a[href="#/orders"]').forEach(a => a.addEventListener('click', () => { OF = { ...OF, stage: a.dataset.stage || 'all', period: a.dataset.stage ? 'all' : '30' }; }));
   };
 
-  // ===== 방문 유입 (좌측 메뉴) 2026-10-08 =====
+  // ── 방문·유입 ──
   let tvDays = 7;
   views.traffic = async () => {
     const t = await api('/traffic?days=' + tvDays);
-    const maxH = Math.max(1, ...t.daily.map(d => d.human));
-    const table = (rows, type, head) => rows.length
-      ? `<div class="tbl"><table><thead><tr><th>${head}</th><th class="num">방문</th><th class="num">비중</th><th></th></tr></thead><tbody>
-${rows.map(r => `<tr data-drill="${type}" data-key="${esc(r.key)}"><td class="dk">${esc(r.key)}</td><td class="num">${fmt(r.count)}</td><td class="num">${t.total ? Math.round(r.count / t.total * 100) : 0}%</td><td class="num"><span class="muted small">자세히 →</span></td></tr>`).join('')}
-</tbody></table></div>`
-      : '<p class="muted small">아직 기록이 없습니다.</p>';
-    $('#view').innerHTML = `<h1>방문 유입 <span class="muted small">${t.from} ~ ${t.to} · 사람 기준 ${fmt(t.total)}회</span></h1>
-<div class="toolbar">${[1, 7, 30, 90].map(d => `<button class="btn sm ${tvDays === d ? 'primary' : ''}" data-tvdays="${d}">${d === 1 ? '오늘' : d + '일'}</button>`).join('')}
-  <span class="sp"></span><span class="muted small">표의 줄을 누르면 세부 내역이 열립니다.</span></div>
-<div class="grid g4">
-  <div class="kpi gold"><b>${fmt(t.byAgent.human || 0)}</b><span>사람 방문</span></div>
-  <div class="kpi"><b>${fmt(t.byAgent['ai-bot'] || 0)}</b><span>AI 답변엔진 크롤러</span></div>
-  <div class="kpi"><b>${fmt(t.byAgent['search-bot'] || 0)}</b><span>검색엔진 크롤러</span></div>
-  <div class="kpi"><b>${fmt(t.byAgent['other-bot'] || 0)}</b><span>기타 봇</span></div>
+    setTop('방문·유입', { desc: `${t.from} ~ ${t.to} · 사람 방문은 페이지를 연 횟수입니다. 줄을 누르면 어떤 페이지·날짜로 들어왔는지 열립니다.`, tool: `<div class="seg">${[[1, '오늘'], [7, '최근 7일'], [30, '최근 30일'], [90, '최근 90일']].map(([n, l]) => `<a data-tv="${n}" class="${tvDays === n ? 'on' : ''}">${l}</a>`).join('')}</div>` });
+    $$('[data-tv]').forEach(a => a.onclick = () => { tvDays = Number(a.dataset.tv); views.traffic(); });
+    const days = t.daily.map(d => ({ date: d.date, visits: d.human, ai: d.ai, search: d.search }));
+    $('#view').innerHTML = `
+<div class="kpis">
+  <div class="kpi"><span>사람 방문</span><b>${num(t.byAgent.human || 0)}회</b><small>하루 평균 ${num(Math.round((t.byAgent.human || 0) / Math.max(1, t.days)))}회</small></div>
+  <div class="kpi"><span>AI 답변엔진 크롤러</span><b>${num(t.byAgent['ai-bot'] || 0)}회</b><small>ChatGPT·Perplexity·Claude 등</small></div>
+  <div class="kpi"><span>검색엔진 크롤러</span><b>${num(t.byAgent['search-bot'] || 0)}회</b><small>네이버·구글·빙 등</small></div>
+  <div class="kpi"><span>기타 봇</span><b>${num(t.byAgent['other-bot'] || 0)}회</b><small>통계에서 뺀 자동 접속</small></div>
 </div>
-<div class="card" style="margin-top:14px"><h3 style="margin-top:0">날짜별 방문</h3>
-  <div class="spark big">${t.daily.map(d => `<i title="${d.date} · 사람 ${d.human} · AI ${d.ai} · 검색 ${d.search}" style="height:${Math.round(8 + d.human / maxH * 70)}px"></i>`).join('') || '<span class="muted small">기록 없음</span>'}</div>
-  <div class="tbl" style="max-height:220px"><table><thead><tr><th>날짜</th><th class="num">사람</th><th class="num">AI 크롤러</th><th class="num">검색 크롤러</th></tr></thead><tbody>
-  ${[...t.daily].reverse().map(d => `<tr><td>${d.date}</td><td class="num">${fmt(d.human)}</td><td class="num">${fmt(d.ai)}</td><td class="num">${fmt(d.search)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">기록 없음</td></tr>'}
-  </tbody></table></div></div>
-<div class="grid g2">
-  <div class="card"><h3 style="margin-top:0">유입 채널</h3><p class="small muted">손님이 어디를 거쳐 들어왔는지입니다. '직접 유입'은 주소를 바로 입력했거나 즐겨찾기로 들어온 경우입니다.</p>${table(t.channels, 'channel', '채널')}</div>
-  <div class="card"><h3 style="margin-top:0">많이 본 페이지</h3>${table(t.pages, 'page', '페이지')}</div>
+${days.length > 1 ? `<div class="card"><h2>날짜별 흐름</h2><p class="h-sub">사람 방문 수 · 마우스를 올리면 그날 AI·검색 크롤러 수도 보입니다.</p>${chart(days, 'visits', { type: 'line', color: '#1A1712', label: '사람', unit: '회', extra: (x) => ` · AI ${x.ai} · 검색 ${x.search}` })}</div>` : ''}
+<div class="cols">
+  <div class="card"><h2>유입 경로</h2><p class="h-sub">'직접 유입'은 주소를 바로 넣었거나 즐겨찾기로 들어온 방문입니다.</p>${bars(t.channels, t.total, 'channel')}</div>
+  <div class="card"><h2>많이 본 페이지</h2><p class="h-sub">상위 15개</p>${bars(t.pages, t.total, 'page', pageName)}</div>
 </div>
-<div class="grid g2">
-  <div class="card"><h3 style="margin-top:0">AI 답변엔진 크롤러</h3><p class="small muted">ChatGPT·Perplexity·Claude 등이 사이트를 읽어 간 기록입니다. AI 검색 노출의 선행 지표입니다.</p>${table(t.aiBots, 'bot', '크롤러')}</div>
-  <div class="card"><h3 style="margin-top:0">검색엔진 크롤러</h3><p class="small muted">네이버·구글 등 검색 로봇이 수집해 간 기록입니다.</p>${table(t.searchBots, 'bot', '크롤러')}</div>
+<div class="cols">
+  <div class="card"><h2>AI 답변엔진 크롤러</h2><p class="h-sub">AI 검색에 노출되기 전 단계 지표입니다.</p>${bars(t.aiBots, t.byAgent['ai-bot'], 'bot')}</div>
+  <div class="card"><h2>검색엔진 크롤러</h2><p class="h-sub">검색 로봇이 수집해 간 기록입니다.</p>${bars(t.searchBots, t.byAgent['search-bot'], 'bot')}</div>
 </div>`;
-    $$('[data-tvdays]').forEach(b => b.onclick = () => { tvDays = Number(b.dataset.tvdays); views.traffic(); });
     $$('[data-drill]').forEach(row => row.onclick = async () => {
       const d = await api(`/traffic/drill?type=${row.dataset.drill}&key=${encodeURIComponent(row.dataset.key)}&days=${tvDays}`);
-      modal(`<h2>${esc(d.title)}</h2><p class="muted small">${t.from} ~ ${t.to} · 방문 ${fmt(d.total)}회</p>
-${d.groups.map(g2 => `<h4>${esc(g2.label)}</h4>${g2.rows.length ? `<div class="tbl"><table><tbody>${g2.rows.map(r => `<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.count)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">기록 없음</p>'}`).join('')}`);
+      modal(`<h2>${esc(d.title)}</h2><p class="help">${t.from} ~ ${t.to} · 방문 ${num(d.total)}회</p>
+${d.groups.map(g2 => `<h3>${esc(g2.label)}</h3>${bars(g2.rows, d.total, '', g2.label.includes('페이지') ? pageName : undefined)}`).join('')}`);
     });
+  };
+
+  // ── 결제 주문 ──
+  const PERIODS = [['today', '오늘'], ['yesterday', '어제'], ['7', '최근 7일'], ['30', '최근 30일'], ['all', '전체 기간'], ['pick', '날짜 고르기']];
+  const STAGES = [['todo', '발송 전'], ['delayed', '출고 지연'], ['pending', '입금 대기'], ['paid', '결제 완료'], ['ready', '상품 준비 중'], ['shipping', '배송 중'], ['done', '배송 완료'], ['claim', '취소·환불'], ['all', '전체'], ['tried', '카드 결제 시도']];
+  const itemsText = (o) => o.items.length ? `${esc(o.items[0].name)}${o.items[0].option_text ? ` <span class="sub">(${esc(o.items[0].option_text)})</span>` : ''} × ${o.items[0].qty}${o.items.length > 1 ? ` 외 ${o.items.length - 1}건` : ''}` : '(상품 없음)';
+  const exportUrl = (ids) => `/api/admin/orders/export.csv?${ids ? 'ids=' + ids.join(',') : new URLSearchParams({ period: OF.period, from: OF.from, to: OF.to })}`;
+
+  views.orders = async (args = []) => {
+    if (args[0]) return orderDetail(args[0]);
+    const d = await api('/orders?' + new URLSearchParams(OF));
+    const c = d.counts;
+    setTop('결제 주문', {
+      desc: '입금 확인 → 발주 확인 → 송장 입력(발송) → 배송 완료 순서로 처리합니다. 취소·환불은 주문의 「자세히」에서 합니다.',
+      tool: `<button class="btn sm" id="trkBulk" type="button">송장 일괄 입력</button><a class="btn sm" href="${exportUrl()}">발송 전 주문 엑셀</a>`,
+    });
+    const groups = {}; d.rows.forEach(o => { (groups[kday(o.created_at)] = groups[kday(o.created_at)] || []).push(o); });
+    $('#view').innerHTML = `
+<details class="flowbox"><summary>주문 처리 흐름 보기 — 결제·발송·취소·환불</summary><div class="flow">
+  <div class="fl"><b>무통장 입금</b><span>입금 대기<small>주문 접수</small></span><i>→</i><span>결제 완료<small>통장 확인 뒤 「입금 확인」</small></span><i>→</i><span>상품 준비 중<small>「발주 확인」</small></span><i>→</i><span>배송 중<small>택배사·송장 넣고 발송</small></span><i>→</i><span>배송 완료</span></div>
+  <div class="fl"><b>카드 결제</b><span>결제 완료<small>토스페이먼츠 승인 즉시</small></span><i>→</i><span>상품 준비 중</span><i>→</i><span>배송 중</span><i>→</i><span>배송 완료</span></div>
+  <div class="fl"><b>매장 수령</b><span>결제 완료</span><i>→</i><span>상품 준비 중</span><i>→</i><span>수령 준비 완료<small>송장 없이 처리</small></span><i>→</i><span>수령 완료</span></div>
+  <div class="fl"><b>취소·환불</b><span>입금 전 취소<small>입금 대기 주문만</small></span><span>환불<small>카드는 결제 취소까지 자동, 무통장은 직접 송금 후 기록</small></span></div>
+</div></details>
+<div class="card ofbar">
+  <div class="seg wrap">${PERIODS.map(([k, l]) => `<a data-p="${k}" class="${OF.period === k ? 'on' : ''}">${l}</a>`).join('')}</div>
+  ${OF.period === 'pick' ? `<div class="ofpick"><input type="date" id="ofFrom" value="${esc(OF.from)}"> ~ <input type="date" id="ofTo" value="${esc(OF.to)}"><button class="btn sm" id="ofGo" type="button">보기</button></div>` : ''}
+  <div class="seg wrap">${STAGES.map(([k, l]) => `<a data-s="${k}" class="${OF.stage === k ? 'on' : ''}">${l} ${k === 'delayed' || k === 'pending' ? (c[k] ? `<b>${c[k]}</b>` : '0') : num(c[k])}</a>`).join('')}</div>
+  <input type="search" class="o-q" id="oq" placeholder="주문번호·이름·전화·송장·상품 찾기" value="${esc(OF.q)}">
+</div>
+<div class="kpis">
+  <div class="kpi"><span>결제 완료</span><b>${num(d.paid.c)}건</b><small>${num(d.paid.t)}원 · 취소·환불 제외</small></div>
+  <div class="kpi"><span>발송 전</span><b>${num(c.todo)}건</b><small>${c.delayed ? `<i class="dl down">출고 지연 ${c.delayed}건</i>` : '출고 지연 없음'} · 결제 뒤 ${d.delayDays}일 기준</small></div>
+  <div class="kpi"><span>배송 중</span><b>${num(c.shipping)}건</b><small>입금 대기 ${num(c.pending)}건</small></div>
+  <div class="kpi"><span>취소·환불</span><b>${num(c.claim)}건</b><small>이 기간 기준</small></div>
+</div>
+<div class="obar"><label><input type="checkbox" id="oAll"> 전체 선택</label><span class="o-n" id="oN">0건 선택</span>
+  <button class="btn sm" data-bulk="prepare" type="button">발주 확인</button><button class="btn sm" data-bulk="done" type="button">배송 완료</button><button class="btn sm" id="oXls" type="button">선택 엑셀</button></div>
+${d.rows.length ? Object.entries(groups).map(([day, list]) => `<section class="oday"><h3>${dayTitle(day)} <small>${list.length}건 · ${num(list.filter(o => o.paid_at && !['cancel', 'refund'].includes(o.status)).reduce((a, o) => a + o.total, 0))}원</small></h3>
+${list.map(o => `<div class="orow ${['cancel', 'refund', 'done'].includes(o.status) ? 'off' : ''}" data-id="${o.id}">
+  <input type="checkbox" class="opick" value="${o.id}" aria-label="${esc(o.order_no)} 선택">
+  <span class="o-time">${hm(o.created_at)}</span>
+  <div class="o-main"><p class="o-items">${itemsText(o)}</p>
+    <p class="o-to">${o.receive_method === 'pickup' ? `<b>매장 수령</b> · ${esc(o.buyer_name)} ${esc(o.buyer_phone)}` : `<b>${esc(o.receiver_name || o.buyer_name)}</b> ${esc(o.receiver_phone || o.buyer_phone)} · ${esc(o.addr1 || '')} ${esc(o.addr2 || '')}`}</p>
+    ${o.memo ? `<p class="o-memo">배송 메모: ${esc(o.memo)}</p>` : ''}${o.admin_memo ? `<p class="o-admin">관리자 메모: ${esc(o.admin_memo)}</p>` : ''}
+    <p class="o-id">${esc(o.order_no)} · ${o.pay_method === 'card' ? '카드' : '무통장'} · ${o.member_id ? '회원' : '비회원'}</p></div>
+  <div class="o-side"><b>${num(o.total)}원</b><span><span class="tag ${OTAG[o.status] || ''}">${o.paid_at || o.pay_method === 'bank' ? OL[o.status] : '결제 미완료'}</span>${o.delayed ? ' <span class="tag bad">출고 지연</span>' : ''}</span>
+    ${o.tracking_no ? `<span class="o-inv">${esc(o.courier || '')} ${esc(o.tracking_no)}</span>` : ''}<a class="btn sm" href="#/orders/${o.id}">자세히</a></div>
+</div>`).join('')}</section>`).join('') : '<div class="card"><p class="empty">이 조건에 맞는 주문이 없습니다.</p></div>'}`;
+    const reload = () => views.orders();
+    $$('[data-p]').forEach(a => a.onclick = () => { OF.period = a.dataset.p; if (OF.period !== 'pick') reload(); else views.orders(); });
+    $$('[data-s]').forEach(a => a.onclick = () => { OF.stage = a.dataset.s; reload(); });
+    if ($('#ofGo')) $('#ofGo').onclick = () => { OF.from = $('#ofFrom').value; OF.to = $('#ofTo').value; reload(); };
+    $('#oq').onchange = () => { OF.q = $('#oq').value.trim(); reload(); };
+    const picked = () => $$('.opick:checked').map(x => Number(x.value));
+    const paint = () => { $('#oN').textContent = `${picked().length}건 선택`; $$('.orow').forEach(r => r.classList.toggle('picked', r.querySelector('.opick').checked)); };
+    $$('.opick').forEach(x => x.onchange = paint);
+    $('#oAll').onchange = (e) => { $$('.opick').forEach(x => { x.checked = e.target.checked; }); paint(); };
+    $$('[data-bulk]').forEach(b => b.onclick = () => busy(b, async () => {
+      const ids = picked(); if (!ids.length) throw new Error('주문을 먼저 골라 주세요.');
+      if (!confirm(`${ids.length}건을 「${b.textContent}」 처리할까요?`)) return;
+      const r = await api('/orders-bulk', { method: 'POST', body: { ids, act: b.dataset.bulk } });
+      toast(`${r.ok}건 처리${r.errors.length ? ` · ${r.errors.length}건 건너뜀(${r.errors[0]})` : ''}`, !!r.errors.length && !r.ok); refreshBadges(); views.orders();
+    }));
+    $('#oXls').onclick = () => { const ids = picked(); if (!ids.length) return toast('주문을 먼저 골라 주세요.', true); location.href = exportUrl(ids); };
+    $('#trkBulk').onclick = () => {
+      modal(`<h2>송장 일괄 입력</h2><p class="help">한 줄에 주문 하나씩 <b>주문번호 송장번호</b>를 붙여 넣으세요. 택배사가 다르면 <b>주문번호,택배사,송장번호</b>로 적습니다. 결제 완료·상품 준비 중 주문은 바로 「배송 중」으로 바뀝니다.</p>
+<label>기본 택배사</label><select id="tbC">${d.couriers.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+<label>주문번호 · 송장번호</label><textarea id="tbT" style="min-height:220px" placeholder="MK20261119-0001 123456789012&#10;MK20261119-0002,우체국택배,6012345678901"></textarea>
+<div class="actions"><button class="btn pri" id="tbGo" type="button">송장 저장·발송 처리</button></div><div id="tbR"></div>`);
+      $('#tbGo').onclick = (e) => busy(e.target, async () => {
+        const r = await api('/orders-tracking', { method: 'POST', body: { courier: $('#tbC').value, text: $('#tbT').value } });
+        $('#tbR').innerHTML = `<div class="box ${r.errors.length ? 'warn' : 'ok'}">${r.ok}건 처리${r.errors.length ? `<ul>${r.errors.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`;
+        refreshBadges(); if (!r.errors.length) { closeModal(); views.orders(); }
+      });
+    };
+  };
+
+  async function orderDetail(id) {
+    const d = await api('/orders/' + id);
+    const o = d.order, pickup = o.receive_method === 'pickup', card = o.pay_method === 'card';
+    setTop('결제 주문 상세', { back: ['#/orders', '결제 주문'], desc: `${esc(o.order_no)} · ${dt(o.created_at)} 주문 · ${card ? '카드 결제' : '무통장 입금'} · ${pickup ? '매장 수령' : '택배'}` });
+    const stop = ['cancel', 'refund'].includes(o.status);
+    const steps = [['주문 접수', o.created_at], [card ? '결제 완료' : '입금 확인', o.paid_at], ['상품 준비 중', o.ready_at], [pickup ? '수령 준비 완료' : '배송 중', o.shipped_at], [pickup ? '수령 완료' : '배송 완료', o.done_at]];
+    const kv = (rows) => `<table class="list kv"><tbody>${rows.filter(Boolean).map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</tbody></table>`;
+    const naverTrack = o.tracking_no ? `https://search.naver.com/search.naver?query=${encodeURIComponent((o.courier || '') + ' ' + o.tracking_no)}` : '';
+    const btn = (act, label, cls = '') => `<button class="btn ${cls}" data-act="${act}" type="button">${label}</button>`;
+    const shipForm = (['paid', 'ready', 'shipping'].includes(o.status)) ? `
+      <div class="fgrid"><div><label class="sm">택배사</label><select id="oc">${d.couriers.map(x => `<option ${o.courier === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+      <div><label class="sm">송장번호</label><input type="text" id="otn" value="${esc(o.tracking_no || '')}" placeholder="숫자만" inputmode="numeric"></div></div>
+      <div class="actions">${o.status === 'shipping' ? btn('tracking', '송장 고치기') + btn('done', pickup ? '수령 완료' : '배송 완료', 'pri') : btn('ship', pickup ? '수령 준비 완료' : '송장 저장·발송 처리', 'pri')}</div>` : '';
+    $('#view').innerHTML = `
+<div class="stepbar ${stop ? 'stop' : ''}">${steps.map(([l, ts], i) => `<div class="st ${ts ? 'on' : ''}"><b>${i + 1}</b><span>${l}</span><small>${ts ? dt(ts) : '-'}</small></div>`).join('')}</div>
+${stop ? `<div class="box bad"><b>${o.status === 'refund' ? '환불한 주문' : '취소된 주문'}</b>${o.canceled_at ? ` · ${dt(o.canceled_at)}` : ''}${!o.paid_at && card ? ' · 카드 결제를 끝내지 않은 주문' : ''}</div>` : ''}
+${o.delayed ? `<div class="box warn">결제 뒤 오래 지났는데 아직 발송 전입니다. 손님께 진행 상황을 알려 주세요.</div>` : ''}
+<div class="cols">
+  <div class="card"><h2>결제</h2><p class="h-sub">주문번호 ${esc(o.order_no)}</p>${kv([
+    ['단계', `<span class="tag ${OTAG[o.status] || ''}">${o.paid_at || !card ? OL[o.status] : '결제 미완료'}</span>`],
+    ['결제 금액', `<b>${num(o.total)}원</b>`], ['결제 수단', card ? '카드(토스페이먼츠)' : '무통장 입금'],
+    ['상품 합계', `${num(o.items_total)}원`], ['배송비', `${num(o.shipping_fee)}원`],
+    o.coupon_discount ? ['쿠폰', `-${num(o.coupon_discount)}원 <span class="sub">${esc(o.coupon_code || '')}</span>`] : null,
+    o.point_used ? ['적립금 사용', `-${num(o.point_used)}원`] : null,
+    o.point_earned ? ['적립 예정', `${num(o.point_earned)}원`] : null,
+    ['결제 시각', dt(o.paid_at)], o.pay_key ? ['결제 키', `<span class="sub">${esc(o.pay_key)}</span>`] : null,
+  ])}</div>
+  <div class="card"><h2>${pickup ? '매장 수령' : '배송'}</h2>${o.tracking_no ? `<p class="h-sub">${esc(o.courier || '')} ${esc(o.tracking_no)} · <a href="${naverTrack}" target="_blank" rel="noopener">배송 조회 ↗</a></p>` : '<p class="h-sub">아직 송장이 없습니다.</p>'}${kv([
+    pickup ? null : ['받는 분', esc(o.receiver_name || o.buyer_name)], pickup ? null : ['연락처', esc(o.receiver_phone || o.buyer_phone)],
+    pickup ? null : ['주소', `${o.zipcode ? `(${esc(o.zipcode)}) ` : ''}${esc(o.addr1 || '')} ${esc(o.addr2 || '')}`],
+    o.memo ? ['요청 사항', esc(o.memo)] : null,
+    ['주문하신 분', `${esc(o.buyer_name)} · ${esc(o.buyer_phone)}${o.buyer_email ? ` · ${esc(o.buyer_email)}` : ''}`],
+    ['회원', d.member ? `${esc(d.member.name)} <span class="sub">${esc(d.member.email)} · 적립금 ${num(d.member.points)}원</span>` : '비회원'],
+  ])}${shipForm}</div>
+</div>
+<div class="card"><h2>상품</h2>${d.items.map(i => `<div class="oitem">${i.image ? `<img src="${esc(i.image)}" alt="">` : '<span class="ph"></span>'}<div><b>${esc(i.name)}</b>${i.option_text ? `<br><span class="sub">${esc(i.option_text)}</span>` : ''}</div><div class="r nw">${num(i.unit_price)}원 × ${i.qty}<br><b>${num(i.unit_price * i.qty)}원</b></div></div>`).join('')}</div>
+<div class="cols">
+  <div class="card"><h2>처리</h2><p class="h-sub">지금 단계: ${OL[o.status]}</p><div class="actions">
+    ${o.status === 'pending' && !card ? btn('confirm', '입금 확인', 'pri') : ''}${o.status === 'paid' ? btn('prepare', '발주 확인', 'pri') : ''}
+    ${['ready', 'shipping', 'done'].includes(o.status) ? btn('back', '한 단계 되돌리기') : ''}
+    ${o.status === 'pending' ? btn('cancel', '주문 취소', 'danger') : ''}${['paid', 'ready', 'shipping', 'done'].includes(o.status) ? btn('refund', '환불', 'danger') : ''}
+    ${stop ? '<span class="help">더 처리할 일이 없습니다.</span>' : ''}</div>
+    <p class="help">${card ? '카드 주문의 「환불」은 토스페이먼츠 결제 취소까지 바로 진행됩니다.' : '무통장 주문의 「환불」은 손님 계좌로 직접 보낸 뒤 기록만 남깁니다.'}</p></div>
+  <div class="card"><h2>관리자 메모</h2><p class="h-sub">손님에게는 보이지 않습니다. 통화 내용·특이 사항을 남겨 두세요.</p>
+    <textarea id="amemo" style="min-height:90px">${esc(o.admin_memo || '')}</textarea><div class="actions"><button class="btn" data-act="memo" type="button">메모 저장</button></div></div>
+</div>
+<div class="card"><h2>처리 기록</h2><p class="h-sub">누가 언제 단계를 바꾸고, 송장을 넣고, 환불했는지 남습니다.</p>
+  ${d.logs.length ? `<table class="list"><thead><tr><th>시각</th><th>처리</th><th>내용</th><th>담당</th></tr></thead><tbody>${d.logs.map(l => `<tr><td class="nw">${dt(l.at)}</td><td><b>${esc(l.action)}</b></td><td>${esc(l.detail || '')}</td><td class="nw">${esc(l.by_admin || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">아직 기록이 없습니다.</p>'}</div>`;
+    const run = async (body, msg) => { await api(`/orders/${o.id}/act`, { method: 'POST', body }); toast(msg); refreshBadges(); orderDetail(o.id); };
+    $$('[data-act]').forEach(b => b.onclick = () => busy(b, async () => {
+      const a = b.dataset.act;
+      if (a === 'memo') return run({ act: 'memo', admin_memo: $('#amemo').value }, '메모를 저장했습니다.');
+      if (a === 'ship' || a === 'tracking') return run({ act: a, courier: $('#oc').value, tracking_no: $('#otn').value }, a === 'ship' ? '발송 처리했습니다.' : '송장을 고쳤습니다.');
+      if (a === 'refund' || a === 'cancel') {
+        modal(`<h2>${a === 'refund' ? '환불' : '주문 취소'}</h2>
+<div class="box ${a === 'refund' ? 'bad' : 'warn'}">${a === 'refund' ? (card ? `카드 결제 ${num(o.total)}원을 토스페이먼츠에서 바로 취소합니다. 취소한 결제는 되돌릴 수 없습니다.` : `손님 계좌로 ${num(o.total)}원을 직접 보낸 뒤 눌러 주세요. 이 버튼은 기록과 적립금·쿠폰 정리만 합니다.`) : '입금 전 주문을 취소합니다. 사용한 쿠폰과 적립금은 되돌려집니다.'}</div>
+<label>사유</label><input type="text" id="rsn" placeholder="예: 손님 요청 · 재고 없음 · 주소 오류">
+<div class="actions"><button class="btn danger" id="rGo" type="button">${a === 'refund' ? '환불하기' : '취소하기'}</button><button class="btn" type="button" id="rNo">닫기</button></div>`);
+        $('#rNo').onclick = closeModal;
+        $('#rGo').onclick = (e) => busy(e.target, async () => { await run({ act: a, reason: $('#rsn').value }, a === 'refund' ? '환불했습니다.' : '주문을 취소했습니다.'); closeModal(); });
+        return;
+      }
+      const label = { confirm: '입금을 확인', prepare: '발주를 확인', done: '완료', back: '한 단계 되돌리기' }[a];
+      if (!confirm(`${label} 처리할까요?`)) return;
+      await run({ act: a }, `${b.textContent} 처리했습니다.`);
+    }));
+  }
+
+  // ── 1:1 문의 ──
+  views.qna = async () => {
+    const rows = await api('/qna');
+    const open = rows.filter(q => !q.answer).length;
+    setTop('1:1 문의', { desc: `답변 대기 ${open}건 · 답을 저장하면 손님 마이페이지에 바로 보입니다.` });
+    $('#view').innerHTML = rows.length ? rows.map(q => `<div class="card"><div class="ch"><div><h2>${esc(q.title)}</h2><p class="h-sub">${dt(q.created_at)} · ${esc(q.kind || '')} · ${esc(q.name)} ${esc(q.phone || '')}</p></div>${q.answer ? '<span class="tag ok">답변 완료</span>' : '<span class="tag bad">답변 대기</span>'}</div>
+<p style="white-space:pre-line;margin:0 0 10px">${esc(q.body)}</p><label class="sm">답변</label><textarea data-qa="${q.id}" style="min-height:90px">${esc(q.answer || '')}</textarea>
+<div class="actions"><button class="btn pri sm" data-qsave="${q.id}" type="button">답변 저장</button><button class="btn danger sm" data-qdel="${q.id}" type="button">삭제</button></div></div>`).join('') : '<div class="card"><p class="empty">문의가 없습니다.</p></div>';
+    $$('[data-qsave]').forEach(b => b.onclick = () => busy(b, async () => { await api('/qna/' + b.dataset.qsave, { method: 'POST', body: { answer: $(`[data-qa="${b.dataset.qsave}"]`).value } }); toast('답변을 저장했습니다.'); refreshBadges(); views.qna(); }));
+    $$('[data-qdel]').forEach(b => b.onclick = async () => { if (confirm('문의를 삭제할까요?')) { await api('/qna/' + b.dataset.qdel, { method: 'DELETE' }); views.qna(); } });
+  };
+
+  // ── 내 계정 ──
+  views.me = async () => {
+    $('#view').innerHTML = `<div class="card" style="max-width:520px"><h2>${esc(ME.name || '')} <span class="sub">${esc(ME.login_id)} · ${ME.role === 'shop' ? '문강금은 관리자' : '총괄 관리자'}</span></h2>
+<form id="pwf"><label for="pc">지금 비밀번호</label><input type="password" id="pc" autocomplete="current-password" required>
+<label for="pn">새 비밀번호 <small>8자 이상</small></label><input type="password" id="pn" minlength="8" autocomplete="new-password" required>
+<label for="pn2">새 비밀번호 한 번 더</label><input type="password" id="pn2" minlength="8" autocomplete="new-password" required>
+<div class="actions"><button class="btn pri">비밀번호 바꾸기</button></div></form></div>`;
+    $('#pwf').onsubmit = async (e) => {
+      e.preventDefault();
+      if ($('#pn').value !== $('#pn2').value) return toast('새 비밀번호 두 칸이 다릅니다.', true);
+      try { await api('/password', { method: 'POST', body: { cur: $('#pc').value, pw: $('#pn').value } }); e.target.reset(); toast('비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 쓰세요.'); }
+      catch (err) { toast(err.message, true); }
+    };
   };
 
   // ── 시세 ──
@@ -376,46 +588,15 @@ ${sh.admin.length ? `<h3>관리자 화면</h3><div class="shots">${sh.admin.map(
 <h3>검색엔진·분석</h3><div class="row3">${F('naver_verification', '네이버 서치어드바이저 소유확인')}${F('google_verification', '구글 서치콘솔 소유확인')}${F('ga_id', 'GA4 측정 ID', 'G-XXXX')}</div>
 <h3>프로젝트</h3><div class="row">${F('kickoff_date', '착수일(주차 계산 기준)')}<span></span></div>
 <button class="btn primary">저장</button></form>
-<div class="card"><h3 style="margin-top:0">관리자 비밀번호 변경</h3><form id="pwf" class="form"><div class="row"><label>새 비밀번호(8자 이상) <input name="pw" type="password" required minlength="8"></label><span></span></div><button class="btn">변경</button></form></div>`;
+`;
     $('#sf').onsubmit = async (e) => { e.preventDefault(); await api('/settings', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); toast('저장'); };
-    $('#pwf').onsubmit = async (e) => { e.preventDefault(); await api('/password', { method: 'POST', body: { pw: e.target.pw.value } }); toast('비밀번호 변경'); e.target.reset(); };
   };
 
-  boot();
 
-  // ===== 온라인몰 관리 (10-06) =====
-  const OSTAT = { pending: '입금 대기', paid: '결제 완료', ready: '상품 준비', shipping: '배송 중', done: '배송 완료', cancel: '취소', refund: '환불' };
-
-  views.orders = async () => {
-    const d = await api('/orders');
-    $('#view').innerHTML = `<h1>주문 관리 <span class="muted small">상태 변경·송장 입력 · 누적 매출 ${fmt(d.sum)}원</span></h1>
-<div class="toolbar"><input id="oq" placeholder="주문번호·이름·연락처 검색" style="min-width:240px">
-  <select id="ost"><option value="">전체 상태</option>${Object.entries(OSTAT).map(([k, v]) => `<option value="${k}">${v} (${d.counts[k] || 0})</option>`).join('')}</select></div>
-<div class="tbl"><table><thead><tr><th>주문번호</th><th>주문일</th><th>주문자</th><th>상품</th><th class="num">결제금액</th><th>결제</th><th>상태</th><th>송장</th></tr></thead><tbody id="oRows">
-${d.rows.map(o => `<tr data-id="${o.id}">
-  <td><b>${esc(o.order_no)}</b><br><small class="muted">${o.receive_method === 'pickup' ? '매장수령' : (esc(o.addr1 || '') + ' ' + esc(o.addr2 || ''))}</small></td>
-  <td class="small">${dt(o.created_at)}</td>
-  <td>${esc(o.buyer_name)}<br><small class="muted">${esc(o.buyer_phone)}</small></td>
-  <td class="small">${o.items.map(i => `${esc(i.name)}${i.option_text ? ' (' + esc(i.option_text) + ')' : ''} × ${i.qty}`).join('<br>')}</td>
-  <td class="num">${fmt(o.total)}<br><small class="muted">${o.point_used ? '적립 -' + fmt(o.point_used) : ''}${o.coupon_discount ? ' 쿠폰 -' + fmt(o.coupon_discount) : ''}</small></td>
-  <td class="small">${o.pay_method === 'card' ? '카드' : '무통장'}</td>
-  <td><select data-ost="${o.id}">${Object.entries(OSTAT).map(([k, v]) => `<option value="${k}"${o.status === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
-  <td><input data-oc="${o.id}" value="${esc(o.courier || '')}" placeholder="택배사" style="width:90px"><input data-otn="${o.id}" value="${esc(o.tracking_no || '')}" placeholder="운송장" style="width:130px"><button class="btn sm" data-osave="${o.id}">저장</button></td>
-</tr>`).join('') || '<tr><td colspan="8" class="muted">주문이 없습니다.</td></tr>'}
-</tbody></table></div>`;
-    const reload = async () => { const q = $('#oq').value.trim(); const st = $('#ost').value; const r = await api(`/orders?q=${encodeURIComponent(q)}&status=${st}`); d.rows = r.rows; views.orders(); };
-    $('#oq').onchange = reload; $('#ost').onchange = reload;
-    $$('[data-ost]').forEach(sel => sel.onchange = async () => { await api('/orders/' + sel.dataset.ost, { method: 'POST', body: { status: sel.value } }); toast('상태 변경'); });
-    $$('[data-osave]').forEach(b => b.onclick = () => busy(b, async () => {
-      const id = b.dataset.osave;
-      await api('/orders/' + id, { method: 'POST', body: { courier: $(`[data-oc="${id}"]`).value, tracking_no: $(`[data-otn="${id}"]`).value } });
-      toast('송장 저장');
-    }));
-  };
-
+  // ===== 회원·쇼핑몰 설정 =====
   views.members = async () => {
     const d = await api('/members');
-    $('#view').innerHTML = `<h1>회원 관리 <span class="muted small">총 ${fmt(d.total)}명</span></h1>
+    $('#view').innerHTML = `<h1>회원 <span class="muted small">총 ${fmt(d.total)}명</span></h1>
 <div class="toolbar"><input id="mq" placeholder="이름·이메일·연락처 검색" style="min-width:240px"></div>
 <div class="tbl"><table><thead><tr><th>회원</th><th>연락처</th><th>가입일</th><th class="num">주문</th><th class="num">적립금</th><th>메모</th><th></th></tr></thead><tbody>
 ${d.rows.map(m => `<tr>
@@ -439,9 +620,9 @@ ${d.rows.map(m => `<tr>
   };
 
   views.shop = async () => {
-    const [coupons, banners, qna, st] = await Promise.all([api('/coupons'), api('/banners'), api('/qna'), api('/shop-settings')]);
+    const [coupons, banners, st] = await Promise.all([api('/coupons'), api('/banners'), api('/shop-settings')]);
     const s = st.settings || st;
-    $('#view').innerHTML = `<h1>쇼핑몰 설정 <span class="muted small">배송·적립·계좌·배너·쿠폰·1:1 문의</span></h1>
+    $('#view').innerHTML = `<h1>배너·쇼핑몰 설정 <span class="muted small">판매 분류·배송·적립·계좌·결제·배너·쿠폰·메인 FAQ를 관리합니다.</span></h1>
 <div class="card"><h3 style="margin-top:0">기본 설정</h3>
   <form id="shopForm" class="form">
     <label>판매 모드 <select name="shop_mode"><option value="jewelry"${s.shop_mode === 'jewelry' ? ' selected' : ''}>14K·18K 주얼리몰 (순금·골드바·실버바·기념품 숨김)</option><option value="gold"${s.shop_mode !== 'jewelry' ? ' selected' : ''}>금 시세 온라인몰 전체</option></select></label>
@@ -453,6 +634,7 @@ ${d.rows.map(m => `<tr>
     <label>기본 배송비(원) <input name="shipping_fee" type="number" value="${esc(s.shipping_fee)}"></label>
     <label>무료배송 기준(원) <input name="free_ship_over" type="number" value="${esc(s.free_ship_over)}"></label>
     <label>적립률(%) <input name="point_rate_pct" type="number" step="0.1" value="${esc(s.point_rate_pct)}"></label></div>
+    <label>출고 지연 기준(일) — 결제 뒤 이 날짜가 지나도 발송 전이면 홈 '처리할 일'에 빨갛게 표시 <input name="ship_delay_days" type="number" min="1" value="${esc(s.ship_delay_days)}"></label>
     <label>입금 계좌 안내 <textarea name="bank_info" style="min-height:70px" placeholder="예: 국민은행 123456-78-901234 (예금주 문강금은)">${esc(s.bank_info)}</textarea></label>
     <label>메인 인기 키워드 (쉼표로 구분) <input name="popular_keywords" value="${esc(s.popular_keywords)}"></label>
     <div class="row3"><label>토스페이먼츠 클라이언트 키 <input name="pg_client_key" value="${esc(s.pg_client_key)}" placeholder="live_gck_… / test_gck_…"></label>
@@ -480,13 +662,7 @@ ${coupons.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name)}</td><td
 <div class="card"><div class="toolbar"><h3 style="margin:0">메인 FAQ</h3><span class="sp"></span><button class="btn sm" id="faqAdd">+ 질문 추가</button><button class="btn primary" id="faqSave">저장</button></div>
 <div id="faqRows"></div><p class="small muted">메인 하단과 /faq 상단에 노출됩니다. 비워 두면 기본 FAQ가 보입니다.</p></div>
 
-<div class="card"><h3 style="margin-top:0">1:1 문의</h3>
-<div class="tbl"><table><thead><tr><th>등록</th><th>작성자</th><th>유형</th><th>내용</th><th>답변</th><th></th></tr></thead><tbody>
-${qna.map(q => `<tr><td class="small">${dt(q.created_at)}</td><td class="small">${esc(q.name)}<br>${esc(q.phone || '')}</td><td class="small">${esc(q.kind)}</td>
-<td class="small"><b>${esc(q.title)}</b><br>${esc(q.body)}</td>
-<td><textarea data-qa="${q.id}" style="min-height:60px;width:220px">${esc(q.answer || '')}</textarea></td>
-<td><button class="btn sm" data-qsave="${q.id}">답변 저장</button><button class="btn sm danger" data-qdel="${q.id}">삭제</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">문의가 없습니다.</td></tr>'}
-</tbody></table></div></div>`;
+`;
 
     { const faqs = await api('/home-faq');
       const frow = (f) => `<div class="faq-row" style="display:grid;gap:6px;margin-bottom:10px;border-bottom:1px solid #eee;padding-bottom:10px">
@@ -546,8 +722,7 @@ ${qna.map(q => `<tr><td class="small">${dt(q.created_at)}</td><td class="small">
       $('#cf').onsubmit = async (e) => { e.preventDefault(); await api('/coupons', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); closeModal(); views.shop(); };
     };
     $$('[data-cdel]').forEach(b => b.onclick = async () => { if (confirm('쿠폰을 삭제할까요?')) { await api('/coupons/' + b.dataset.cdel, { method: 'DELETE' }); views.shop(); } });
-    $$('[data-qsave]').forEach(b => b.onclick = () => busy(b, async () => { await api('/qna/' + b.dataset.qsave, { method: 'POST', body: { answer: $(`[data-qa="${b.dataset.qsave}"]`).value } }); toast('답변 저장'); }));
-    $$('[data-qdel]').forEach(b => b.onclick = async () => { if (confirm('문의를 삭제할까요?')) { await api('/qna/' + b.dataset.qdel, { method: 'DELETE' }); views.shop(); } });
   };
 
+  boot();
 })();

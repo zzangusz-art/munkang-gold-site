@@ -33,9 +33,16 @@ router.post('/login', (req, res) => {
 });
 router.post('/logout', (req, res) => { res.clearCookie(auth.COOKIE); res.json({ ok: true }); });
 router.use(auth.requireAdmin);
+router.use(require('./admin-orders').router); // 홈·결제 주문(상세·단계·송장·엑셀)
 router.use(require('./admin-shop').router);  // 주문·회원·쿠폰·배너·옵션·1:1 문의
 router.get('/me', (req, res) => res.json({ admin: req.admin }));
-router.post('/password', (req, res) => { const pw = String(req.body?.pw || ''); if (pw.length < 8) return res.status(400).json({ error: '8자 이상' }); auth.changePw(req.admin.id, pw); res.json({ ok: true }); });
+router.post('/password', (req, res) => {
+  const pw = String(req.body?.pw || '');
+  if (pw.length < 8) return res.status(400).json({ error: '새 비밀번호는 8자 이상으로 넣어 주세요.' });
+  const me = require('../db').db.prepare('SELECT * FROM admins WHERE id=?').get(req.admin.id);
+  if (!me || !require('bcryptjs').compareSync(String(req.body?.cur || ''), me.pw_hash)) return res.status(400).json({ error: '지금 비밀번호가 맞지 않습니다.' });
+  auth.changePw(req.admin.id, pw); res.json({ ok: true });
+});
 
 // ── 대시보드 ──
 router.get('/dashboard', (req, res) => {
