@@ -446,6 +446,9 @@ ${d.rows.map(m => `<tr>
   <form id="shopForm" class="form">
     <label>판매 모드 <select name="shop_mode"><option value="jewelry"${s.shop_mode === 'jewelry' ? ' selected' : ''}>14K·18K 주얼리몰 (순금·골드바·실버바·기념품 숨김)</option><option value="gold"${s.shop_mode !== 'jewelry' ? ' selected' : ''}>금 시세 온라인몰 전체</option></select></label>
     <p class="small muted">상품·배너는 지워지지 않습니다. 모드를 바꾸면 홈페이지 메뉴·배너·진열·시세 영역이 바로 바뀝니다.</p>
+    <div class="form-row"><span class="small">판매하지 않을 분류 (금 시세 온라인몰 모드에서 숨김)</span>
+      <div class="chk-row">${Object.entries(CAT).map(([k, v]) => `<label class="check"><input type="checkbox" class="hidecat" value="${k}" ${String(s.hidden_categories || '').split(',').includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div>
+      <input type="hidden" name="hidden_categories" value="${esc(s.hidden_categories || '')}"></div>
     <div class="row3">
     <label>기본 배송비(원) <input name="shipping_fee" type="number" value="${esc(s.shipping_fee)}"></label>
     <label>무료배송 기준(원) <input name="free_ship_over" type="number" value="${esc(s.free_ship_over)}"></label>
@@ -499,6 +502,7 @@ ${qna.map(q => `<tr><td class="small">${dt(q.created_at)}</td><td class="small">
     }
     $('#shopForm').onsubmit = async (e) => {
       e.preventDefault();
+      e.target.hidden_categories.value = $$('.hidecat').filter(c => c.checked).map(c => c.value).join(',');
       const o = Object.fromEntries(new FormData(e.target));
       await api('/shop-settings', { method: 'POST', body: o }); toast('저장했습니다');
     };

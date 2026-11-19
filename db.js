@@ -215,6 +215,12 @@ if (!db.prepare("SELECT 1 FROM admins WHERE login_id=?").get(process.env.SHOP_AD
 
 // 14K·18K 주얼리몰로 1회 전환(2026-10-19) — 데이터는 그대로, 관리자 '판매 모드'로 되돌릴 수 있다
 if (!getSetting('mode_jewelry_20261019')) { setSetting('shop_mode', 'jewelry'); setSetting('mode_jewelry_20261019', String(now())); }
+// 금 시세 온라인몰로 복귀하되 순금(여성·남성·아기·기념품)·골드바·실버바는 판매 중지 — 1회(2026-11-19)
+if (!getSetting('restore_gold_hide_pure_20261119')) {
+  setSetting('shop_mode', 'gold');
+  setSetting('hidden_categories', 'women,men,baby,gift,goldbar,silverbar');
+  setSetting('restore_gold_hide_pure_20261119', String(now()));
+}
 // 주얼리몰 BEST 기본 지정(카탈로그 14K 대표 상품) — 1회
 if (!getSetting('best_jewelry_20261019')) {
   db.prepare("UPDATE products SET featured=1 WHERE slug IN ('14k-ball-ring-2-5mm','14k-twist-ring-4-5mm','14k-bubble-necklace-42cm','14k-moissanite-tennis-bracelet-3mm','14k-diamond-5bu-stud-earrings')").run();
