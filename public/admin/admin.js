@@ -151,13 +151,12 @@
   // ── 홈: 처리할 일 ──
   let OF = { period: '30', stage: 'all', q: '', from: '', to: '' };
   views.home = async () => {
-    const d = await api('/home-dash');
+    const [d, sd] = await Promise.all([api('/home-dash'), api('/shop-dash')]);   // sd: 기존 대시보드(시세 전체·주문 단계·회원 현황)
     BADGE = { ship: d.todo.paid + d.todo.pending, inq: d.todo.inquiries, qna: d.todo.qna }; paintNav();
     setTop(`${ME.name || '문강금은'}님, 안녕하세요`, { desc: '오늘 방문과 결제, 처리할 일을 한눈에 봅니다. 숫자 아래 ▲▼는 어제(또는 직전 7일)와 비교한 증감입니다.' });
     const k = d.kpi, t = d.todo;
     const todo = [['pending', '입금 확인 대기', t.pending, '#/orders'], ['paid', '발주 확인 전', t.paid, '#/orders'], ['ready', '송장 입력 전', t.ready, '#/orders'],
       ['delayed', '출고 지연', t.delayed, '#/orders', true], ['', '1:1 문의 답변 대기', t.qna, '#/qna', true], ['', '새 예약·문의', t.inquiries, '#/inquiries', true]];
-    const gold = d.gold || {};
     $('#view').innerHTML = `
 <div class="kpis">
   <div class="kpi"><span>오늘 방문</span><b>${num(k.visitsToday)}회</b>${delta(k.visitsToday, k.visitsYesterday, '회', '어제')}</div>
@@ -180,11 +179,14 @@
     ${bars(d.channels, d.channelTotal, '')}</div>
 </div>
 <div class="cols">
-  <div class="card"><div class="ch"><div><h2>오늘 시세</h2><p class="h-sub">순금 24K · 원/돈(3.75g) · ${esc(gold.updated || '')} 기준 · ${gold.source === 'manual' ? '직접 입력' : '자동 수집'}</p></div><a class="btn sm pri" href="#/quotes">시세 입력</a></div>
-    <table class="list kv"><tbody><tr><th>내가 살 때(판매가)</th><td><b>${gold.sell ? num(gold.sell) + '원' : '문의'}</b></td></tr><tr><th>내가 팔 때(매입가)</th><td><b>${num(gold.buy)}원</b> ${gold.diff ? `<span class="${gold.diff > 0 ? 'up' : 'down'}">${gold.diff > 0 ? '▲' : '▼'} ${num(Math.abs(gold.diff))}</span>` : ''}</td></tr></tbody></table></div>
-  <div class="card"><div class="ch"><div><h2>회원</h2><p class="h-sub">가입 회원과 오늘 가입</p></div><a class="btn sm" href="#/members">회원</a></div>
-    <table class="list kv"><tbody><tr><th>전체 회원</th><td><b>${num(d.members.total)}명</b></td></tr><tr><th>오늘 가입</th><td><b>${num(d.members.today)}명</b></td></tr></tbody></table></div>
-</div>`;
+  <div class="card"><div class="ch"><div><h2>오늘 시세</h2><p class="h-sub">원/돈(3.75g) · ${esc(sd.quotes.updatedText || '')} 기준 · ${sd.quotes.source === 'manual' ? '직접 입력' : '자동 수집'} · 저장하면 홈·상품 가격에 바로 반영</p></div><a class="btn sm pri" href="#/quotes">시세 입력</a></div>
+    <table class="list"><thead><tr><th>종목</th><th class="r">매입가</th><th class="r">판매가</th><th class="r">전일 대비</th></tr></thead><tbody>
+    ${sd.quotes.rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td class="r">${fmt(r.buy)}</td><td class="r">${r.sell ? fmt(r.sell) : '-'}</td><td class="r ${r.diff > 0 ? 'up' : r.diff < 0 ? 'down' : ''}">${r.diff ? (r.diff > 0 ? '▲' : '▼') + fmt(Math.abs(r.diff)) : '-'}</td></tr>`).join('')}</tbody></table></div>
+  <div class="card"><div class="ch"><div><h2>주문 현황</h2><p class="h-sub">최근 7일 ${num(sd.orders.week)}건 · 결제 ${num(sd.orders.weekSum)}원 · 단계별 전체 건수</p></div><a class="btn sm" href="#/orders">결제 주문</a></div>
+    <div class="todo-list">${Object.entries(OL).map(([k, v]) => `<a href="#/orders" data-stage="${k === 'cancel' || k === 'refund' ? 'claim' : k}" class="${sd.orders.byStatus[k] ? '' : 'zero'}"><span>${v}</span><b>${num(sd.orders.byStatus[k] || 0)}건</b></a>`).join('')}</div></div>
+</div>
+<div class="card"><div class="ch"><div><h2>회원 현황</h2><p class="h-sub">전체 ${num(sd.members.total)}명 · 최근 7일 가입 ${num(sd.members.week)}명 · 오늘 가입 ${num(d.members.today)}명 · 구매 경험 ${num(sd.members.buyers)}명 · 적립금 잔액 ${num(sd.members.points)}원</p></div><a class="btn sm" href="#/members">회원</a></div>
+  ${sd.members.recent.length ? `<table class="list"><thead><tr><th>이름</th><th>이메일</th><th>가입일</th><th class="r">적립금</th></tr></thead><tbody>${sd.members.recent.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td class="nw">${d8(r.created_at)}</td><td class="r">${fmt(r.points)}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">아직 가입한 회원이 없습니다.</p>'}</div>`;
     $$('#view [data-stage], #view a[href="#/orders"]').forEach(a => a.addEventListener('click', () => { OF = { ...OF, stage: a.dataset.stage || 'all', period: a.dataset.stage ? 'all' : '30' }; }));
   };
 
