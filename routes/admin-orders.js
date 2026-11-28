@@ -228,6 +228,7 @@ router.get('/home-dash', (req, res) => {
       delayed: g(`SELECT COUNT(*) c FROM orders WHERE ${delayedSql()}`).c,
       qna: g("SELECT COUNT(*) c FROM qna WHERE answer IS NULL OR answer=''").c,
       inquiries: g("SELECT COUNT(*) c FROM inquiries WHERE status='new'").c,
+      quoteAge: require('../lib/content/generate').quotesAgeDays(),
     },
     series,
     recent: db.prepare("SELECT id, order_no, buyer_name, total, status, paid_at, created_at FROM orders WHERE paid_at IS NOT NULL AND paid_at>=? ORDER BY paid_at DESC LIMIT 5").all(t0 - 13 * 86400)

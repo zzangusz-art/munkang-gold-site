@@ -157,6 +157,7 @@
     const k = d.kpi, t = d.todo;
     const todo = [['pending', '입금 확인 대기', t.pending, '#/orders'], ['paid', '발주 확인 전', t.paid, '#/orders'], ['ready', '송장 입력 전', t.ready, '#/orders'],
       ['delayed', '출고 지연', t.delayed, '#/orders', true], ['', '1:1 문의 답변 대기', t.qna, '#/qna', true], ['', '새 예약·문의', t.inquiries, '#/inquiries', true]];
+    if (t.quoteAge >= 2) todo.unshift(['', `시세 입력 ${t.quoteAge >= 999 ? '없음' : t.quoteAge + '일 지남'}`, 1, '#/quotes', true]);
     $('#view').innerHTML = `
 <div class="kpis">
   <div class="kpi"><span>오늘 방문</span><b>${num(k.visitsToday)}회</b>${delta(k.visitsToday, k.visitsYesterday, '회', '어제')}</div>
