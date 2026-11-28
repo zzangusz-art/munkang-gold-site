@@ -30,7 +30,7 @@ const json = (status, obj) => new Response(JSON.stringify(obj), {
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 async function authed(req) {
-  const want = env('RELAY_KEY_SHA256').trim().toLowerCase();
+  const want = (env('MUNKANG_RELAY_KEY_SHA256') || env('RELAY_KEY_SHA256')).trim().toLowerCase();   // 문강금은 전용 비밀값 이름(같은 Supabase 프로젝트의 다른 함수와 섞이지 않게)
   if (!/^[0-9a-f]{64}$/.test(want)) return false;
   const got = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(req.headers.get('x-relay-key') || '')));
   let diff = 0;
