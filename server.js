@@ -65,6 +65,13 @@ app.use((req, res, next) => {
   next();
 });
 app.use(analytics.middleware);
+// www → 대표 주소(non-www) 301, AI 비서가 찾는 /order → 주문조회(2026-11-28)
+app.use((req, res, next) => {
+  const host = String(req.headers.host || '');
+  if (/^www\./i.test(host) && !req.path.startsWith('/healthz')) return res.redirect(301, `https://${host.replace(/^www\./i, '')}${req.originalUrl}`);
+  if (req.path === '/order' || req.path === '/order/') return res.redirect(301, '/order-lookup');
+  next();
+});
 app.get('/healthz', (req, res) => res.json({ ok: true, app: '문강금은', dataDir: DATA_DIR, quotes: db.prepare('SELECT COUNT(*) c FROM quotes').get().c, posts: db.prepare("SELECT COUNT(*) c FROM posts WHERE status='published'").get().c, time: new Date().toISOString() }));
 
 // SEO 파일
