@@ -31,15 +31,15 @@ function periodRange(p, from, to) {
 
 // 단계 필터
 const STAGES = {
-  all: "NOT (pay_method='card' AND paid_at IS NULL AND status IN ('pending','cancel'))",   // 결제 시도만 하고 끝내지 않은 카드 주문 제외
-  tried: "pay_method='card' AND paid_at IS NULL AND status IN ('pending','cancel')",
+  all: "NOT (pay_method IN ('card','kakaopay','npay') AND paid_at IS NULL AND status IN ('pending','cancel'))",   // 결제 시도만 하고 끝내지 않은 카드 주문 제외
+  tried: "pay_method IN ('card','kakaopay','npay') AND paid_at IS NULL AND status IN ('pending','cancel')",
   todo: "status IN ('paid','ready')",
   pending: "status='pending'",
   paid: "status='paid'",
   ready: "status='ready'",
   shipping: "status='shipping'",
   done: "status='done'",
-  claim: "status IN ('cancel','refund') AND NOT (pay_method='card' AND paid_at IS NULL)",
+  claim: "status IN ('cancel','refund') AND NOT (pay_method IN ('card','kakaopay','npay') AND paid_at IS NULL)",
 };
 const delayedSql = () => `status IN ('paid','ready') AND IFNULL(paid_at, created_at) < ${now() - delayDays() * 86400}`;
 
@@ -66,7 +66,7 @@ router.get('/orders', (req, res) => {
     for (let i = 0; i < 7; i++) args.push(`%${qs}%`);
   }
   const rows = db.prepare(`SELECT * FROM orders WHERE ${where} ORDER BY created_at DESC LIMIT 500`).all(...args)
-    .map((o) => ({ ...o, items: cart.orderItems(o.id), delayed: ['paid', 'ready'].includes(o.status) && (o.paid_at || o.created_at) < now() - delayDays() * 86400 }));
+    .map((o) => ({ ...o, src_text: (() => { const sx = require('../lib/order-source').parse(o.src_json); return sx ? require('../lib/order-source').srcText(sx.last) : ''; })(), fail_msg: (require('../lib/seedpay').pgInfo(o).fail || {}).msg || '', items: cart.orderItems(o.id), delayed: ['paid', 'ready'].includes(o.status) && (o.paid_at || o.created_at) < now() - delayDays() * 86400 }));
   const paidSum = db.prepare(`SELECT COUNT(*) c, IFNULL(SUM(total),0) t FROM orders WHERE ${base} AND paid_at IS NOT NULL AND status NOT IN ('cancel','refund')`).get(...a);
   res.json({ rows, counts, paid: paidSum, delayDays: delayDays(), couriers: COURIERS, labels: LABEL });
 });
@@ -77,13 +77,13 @@ router.get('/orders/export.csv', (req, res) => {
   if (ids.length) rows = db.prepare(`SELECT * FROM orders WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at`).all(...ids);
   else { const { w, a } = buildWhere(req.query); rows = db.prepare(`SELECT * FROM orders WHERE ${w.length ? w.join(' AND ') : '1=1'} AND status IN ('paid','ready') ORDER BY created_at`).all(...a); }
   const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['주문번호', '주문일시', '단계', '받는 분', '받는 분 연락처', '우편번호', '주소', '상세 주소', '배송 메모', '상품', '수량', '결제 금액', '주문하신 분', '주문자 연락처', '수령 방법', '택배사', '송장번호'];
+  const head = ['주문번호', '주문일시', '단계', '받는 분', '받는 분 연락처', '우편번호', '주소', '상세 주소', '배송 메모', '상품', '수량', '결제 금액', '주문하신 분', '주문자 연락처', '수령 방법', '택배사', '송장번호', '결제 수단', '유입 경로'];
   const lines = rows.map((o) => {
     const items = cart.orderItems(o.id);
     const dt = new Date(o.created_at * 1000).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16);
     return [o.order_no, dt, LABEL[o.status] || o.status, o.receiver_name || o.buyer_name, o.receiver_phone || o.buyer_phone, o.zipcode, o.addr1, o.addr2, o.memo,
       items.map((i) => `${i.name}${i.option_text ? ' (' + i.option_text + ')' : ''}`).join(' / '), items.reduce((s, i) => s + i.qty, 0), o.total,
-      o.buyer_name, o.buyer_phone, o.receive_method === 'pickup' ? '매장 수령' : '택배', o.courier, o.tracking_no].map(cell).join(',');
+      o.buyer_name, o.buyer_phone, o.receive_method === 'pickup' ? '매장 수령' : '택배', o.courier, o.tracking_no, { bank: '무통장', card: '카드', kakaopay: '카카오페이', npay: '네이버페이' }[o.pay_method] || o.pay_method, (() => { const sx = require('../lib/order-source').parse(o.src_json); return sx ? require('../lib/order-source').srcText(sx.last) : ''; })()].map(cell).join(',');
   });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent('문강금은_주문_' + kstDate() + '.csv')}`);
@@ -96,6 +96,8 @@ router.get('/orders/:id', (req, res) => {
   const member = o.member_id ? db.prepare('SELECT id,name,email,phone,points FROM members WHERE id=?').get(o.member_id) : null;
   const toss = require('../lib/toss');
   res.json({
+    pg: (() => { const p = require('../lib/seedpay').pgInfo(o); return { pg: p.pg || '', tid: p.tid || '', authCode: p.authCode || '', cardName: p.cardName || '', cardNo: p.cardNo || '', quota: p.quota || '', device: p.device || '', env: p.env || '', fail: p.fail || null, refunded: p.refunded || 0 }; })(),
+    src: require('../lib/order-source').parse(o.src_json),
     order: { ...o, delayed: ['paid', 'ready'].includes(o.status) && (o.paid_at || o.created_at) < now() - delayDays() * 86400 },
     items: cart.orderItems(o.id), member,
     logs: db.prepare('SELECT * FROM order_logs WHERE order_id=? ORDER BY at DESC, id DESC').all(o.id),
@@ -147,7 +149,11 @@ async function act(o, b, admin) {
     const reason = String(b.reason || '').trim().slice(0, 100);
     if (!reason) throw new Error('환불 사유를 적어 주세요.');
     let how = '계좌 환불(직접 송금)';
-    if (o.pay_method === 'card' && o.pay_key) {
+    const seedInfo = require('../lib/seedpay').pgInfo(o);
+    if (seedInfo.pg === 'seed' && seedInfo.tid) {
+      await require('../lib/seedpay').cancel(o, { reason, by: (admin && (admin.name || admin.login_id)) || '관리자' });
+      how = `${{ card: '카드', kakaopay: '카카오페이', npay: '네이버페이' }[o.pay_method] || '카드'} 결제 취소(씨드페이먼츠)`;
+    } else if (o.pay_method === 'card' && o.pay_key) {
       const toss = require('../lib/toss');
       if (!toss.enabled()) throw new Error('토스페이먼츠 키가 없어 카드 결제를 취소할 수 없습니다.');
       await toss.cancel(o.pay_key, reason);
@@ -237,6 +243,17 @@ router.get('/home-dash', (req, res) => {
     gold: (() => { const r = st.rows.find((x) => x.code === 'au999') || {}; return { buy: r.buy, sell: r.sell, diff: r.diff, updated: st.updatedText, source: settings.cfg('quote_source') }; })(),
     members: { total: g('SELECT COUNT(*) c FROM members').c, today: g('SELECT COUNT(*) c FROM members WHERE created_at>=?', t0).c },
   });
+});
+
+// ── 결제(씨드페이먼츠) 설정 — 총괄 관리자만(roles: 업체 계정 목록에 없음)
+router.get('/pay/status', (req, res) => res.json(require('../lib/seedpay').status()));
+router.post('/pay/probe', async (req, res) => { try { res.json(await require('../lib/seedpay').probe(true)); } catch (e) { res.status(500).json({ error: e.message }); } });
+router.post('/pay/enable', async (req, res) => {
+  const seed = require('../lib/seedpay');
+  const on = !!(req.body && req.body.on);
+  if (on) { if (!seed.keySet()) return res.status(400).json({ error: '상점키(SEEDPAY_MERCHANT_KEY)가 없습니다.' }); const p = await seed.probe(true); if (p.verdict !== 'ok') return res.status(400).json({ error: '결제 서버 연결 점검이 통과하지 않아 켤 수 없습니다(' + p.verdict + ').' }); }
+  require('../db').setSetting('seedpay_enabled', on ? '1' : '0');
+  res.json(seed.status());
 });
 
 module.exports = { router, LABEL };

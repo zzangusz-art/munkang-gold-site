@@ -32,19 +32,20 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", 'https://www.googletagmanager.com', 'https://*.googletagmanager.com', 'https://www.youtube.com', 'https://wcs.naver.net', 'https://js.tosspayments.com', 'https://*.tosspayments.com'],
+      scriptSrc: ["'self'", "'unsafe-inline'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.googletagmanager.com', 'https://*.googletagmanager.com', 'https://www.youtube.com', 'https://wcs.naver.net', 'https://js.tosspayments.com', 'https://*.tosspayments.com'],
       styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
       fontSrc: ["'self'", 'https://cdn.jsdelivr.net', 'data:'],
-      imgSrc: ["'self'", 'data:', 'https://*.tosspayments.com', 'https://*.toss.im', 'https://i.ytimg.com', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.googletagmanager.com', 'https://wcs.naver.com', 'https://wcs.naver.net', 'https://*.googleusercontent.com'],
-      frameSrc: ["'self'", 'https://www.googletagmanager.com', 'https://www.youtube.com', 'https://www.youtube-nocookie.com', 'https://www.google.com', 'https://maps.google.com', 'https://s.tradingview.com', 'https://www.tradingview-widget.com', 'https://*.tosspayments.com', 'https://toss.im', 'https://*.toss.im'],
-      connectSrc: ["'self'", 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com', 'https://wcs.naver.net', 'https://wcs.naver.com', 'https://*.tosspayments.com', 'https://toss.im', 'https://*.toss.im'],
+      imgSrc: ["'self'", 'data:', 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://*.tosspayments.com', 'https://*.toss.im', 'https://i.ytimg.com', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.googletagmanager.com', 'https://wcs.naver.com', 'https://wcs.naver.net', 'https://*.googleusercontent.com'],
+      frameSrc: ["'self'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.googletagmanager.com', 'https://www.youtube.com', 'https://www.youtube-nocookie.com', 'https://www.google.com', 'https://maps.google.com', 'https://s.tradingview.com', 'https://www.tradingview-widget.com', 'https://*.tosspayments.com', 'https://toss.im', 'https://*.toss.im'],
+      connectSrc: ["'self'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com', 'https://wcs.naver.net', 'https://wcs.naver.com', 'https://*.tosspayments.com', 'https://toss.im', 'https://*.toss.im'],
       scriptSrcAttr: null,
-      objectSrc: ["'none'"], baseUri: ["'self'"], formAction: ["'self'"], upgradeInsecureRequests: null,
+      objectSrc: ["'none'"], baseUri: ["'self'"], formAction: ["'self'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr'], upgradeInsecureRequests: null,
     },
   },
-  crossOriginEmbedderPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' },
+  crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }, crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 app.use(compression());
+app.use('/api/pay', require('./routes/pay').router);   // 씨드페이먼츠 결제(본문을 직접 읽으므로 body parser 보다 먼저)
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(cookieParser());

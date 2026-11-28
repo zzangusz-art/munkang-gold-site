@@ -170,6 +170,8 @@ addColumn('admins', 'role', "TEXT NOT NULL DEFAULT 'dev'");   // dev=전체 · s
 // 주문 처리 단계 시각·관리자 메모·처리 기록(2026-11-19)
 for (const c of ['ready_at', 'shipped_at', 'done_at', 'canceled_at']) addColumn('orders', c, 'INTEGER');
 addColumn('orders', 'admin_memo', 'TEXT');
+addColumn('orders', 'pg_info', 'TEXT');    // 씨드페이먼츠 거래(tid·승인번호·카드사·실패 사유·취소) JSON(2026-11-28)
+addColumn('orders', 'src_json', 'TEXT');   // 결제로 이어진 유입 경로 JSON
 db.exec(`CREATE TABLE IF NOT EXISTS order_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   at INTEGER NOT NULL, by_admin TEXT, action TEXT NOT NULL, detail TEXT);

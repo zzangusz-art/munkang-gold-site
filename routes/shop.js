@@ -54,6 +54,7 @@ router.get('/products/:slug', (req, res, next) => {
       <button type="button" class="pd-like${liked ? ' on' : ''}" id="pdLike" aria-label="찜하기">♥</button>
       <button type="button" class="btn btn-ghost lg" id="pdCart">장바구니</button>
       <button type="button" class="btn btn-gold lg" id="pdBuy">구매하기</button>
+      ${require('../lib/seedpay').enabled() ? '<div class="pd-easy"><button type="button" class="btn-easy npay" data-easy="npay" aria-label="네이버페이로 구매">N pay 구매</button><button type="button" class="btn-easy kakaopay" data-easy="kakaopay" aria-label="카카오페이로 구매">카카오페이 구매</button></div>' : ''}
     </div>
     <p class="form-msg" id="pdMsg" aria-live="polite"></p>
   </div>
@@ -146,11 +147,21 @@ router.get('/checkout', (req, res) => {
       <label>적립금 사용 <input name="point_use" type="number" min="0" step="10" value="0" ${m ? '' : 'disabled placeholder="회원 전용"'}></label></div>
     ${m ? `<p class="note">보유 적립금 ${fmtNum(m.points)}원</p>` : '<p class="note"><a href="/login?next=/checkout">로그인</a>하시면 적립금·쿠폰을 사용하고 주문 내역을 조회할 수 있습니다.</p>'}
     <h2>결제 수단</h2>
-    <div class="radio-row"><label><input type="radio" name="pay_method" value="bank" checked> 무통장 입금</label><label><input type="radio" name="pay_method" value="card"${toss.enabled() ? '' : ' disabled'}> 신용·체크카드${toss.enabled() ? (toss.isTest() ? ' (테스트 모드)' : '') : ' (준비 중)'}</label></div>
-    ${toss.enabled() ? `<div id="tossBox" hidden data-client-key="${attr(toss.clientKey())}" data-customer-key="${attr(c.me ? 'mk-member-' + require('crypto').createHash('sha256').update(String(c.me.id) + (process.env.JWT_SECRET || '')).digest('hex').slice(0, 24) : 'ANONYMOUS')}" data-card-max="${toss.cardMax()}"><div id="payment-method"></div><div id="agreement"></div><p class="note">카드 결제는 1회 ${fmtNum(toss.cardMax())}원까지 가능합니다.</p></div>` : ''}
-    <p class="note" id="bankNote">${esc(settings.cfg('bank_info') || '입금 계좌는 주문 완료 후 안내드립니다.')}</p>
+    ${(() => {
+      const seed = require('../lib/seedpay');
+      if (!seed.keySet()) return `<div class="radio-row"><label><input type="radio" name="pay_method" value="bank" checked> 무통장 입금</label><label><input type="radio" name="pay_method" value="card"${toss.enabled() ? '' : ' disabled'}> 신용·체크카드${toss.enabled() ? (toss.isTest() ? ' (테스트 모드)' : '') : ' (준비 중)'}</label></div>`;
+      const pgTest = req.query.pg === 'test', on = seed.enabled() || pgTest;
+      const want = ['card', 'kakaopay', 'npay', 'bank'].includes(req.query.pay) ? req.query.pay : (on ? 'card' : 'bank');
+      const pick = on ? want : 'bank';
+      const tile = (v, label, sub) => `<label class="pay-tile pay-${v}${!on && v !== 'bank' ? ' off' : ''}"><input type="radio" name="pay_method" value="${v}"${pick === v ? ' checked' : ''}${!on && v !== 'bank' ? ' disabled' : ''}><span class="pt-ic"></span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</label>`;
+      return `<div class="pay-tiles">${tile('card', '신용·체크카드', '')}${tile('kakaopay', '카카오페이', '')}${tile('npay', '네이버페이', '')}${tile('bank', '무통장 입금', '')}</div>
+      ${pgTest ? '<input type="hidden" name="pg_test" value="1"><p class="note">시험 결제 주소입니다. 실제 카드로 결제되며, 관리자에서 취소할 수 있습니다.</p>' : !on ? '<p class="note">카드·간편결제는 준비 중입니다. 지금은 무통장 입금으로 주문해 주세요.</p>' : ''}`;
+    })()}
+    <input type="hidden" name="src" id="coSrc" value="">
+    ${!require('../lib/seedpay').keySet() && toss.enabled() ? `<div id="tossBox" hidden data-client-key="${attr(toss.clientKey())}" data-customer-key="${attr(c.me ? 'mk-member-' + require('crypto').createHash('sha256').update(String(c.me.id) + (process.env.JWT_SECRET || '')).digest('hex').slice(0, 24) : 'ANONYMOUS')}" data-card-max="${toss.cardMax()}"><div id="payment-method"></div><div id="agreement"></div><p class="note">카드 결제는 1회 ${fmtNum(toss.cardMax())}원까지 가능합니다.</p></div>` : ''}
+    <p class="note" id="bankNote"${(() => { const sd = require('../lib/seedpay'); return sd.keySet() && (sd.enabled() || req.query.pg === 'test') && req.query.pay !== 'bank' ? ' hidden' : ''; })()}>${esc(settings.cfg('bank_info') || '입금 계좌는 주문 완료 후 안내드립니다.')}</p>
     <label class="agree"><input type="checkbox" name="agree" required> 주문 내용을 확인했으며 <a href="/terms" target="_blank">이용약관</a>, <a href="/privacy" target="_blank">개인정보 수집·이용</a>, <a href="/policy" target="_blank">교환·환불 안내</a>에 동의합니다.</label>
-    <button class="btn btn-gold block lg" type="submit">결제하기</button>
+    <button class="btn btn-gold block lg" type="submit" id="coPay">결제하기</button>
     <p class="form-msg" aria-live="polite"></p>
   </form>
   <aside class="cart-sum">
@@ -202,8 +213,10 @@ router.get('/pay/fail', (req, res) => {
 // ── 주문 완료 ──
 router.get('/order/:no', (req, res, next) => {
   const o = cart.findOrder(req.params.no); if (!o) return next();
+  if (req.query.paid && o.status === 'paid') cart.clear(req, res);   // 카드·간편결제 승인 뒤(결제창에서 돌아올 때는 장바구니 쿠키가 없을 수 있어 여기서 비움)
   const c = ctx(req, res);
   const items = cart.orderItems(o.id);
+  const PAYL = { card: '신용·체크카드', kakaopay: '카카오페이', npay: '네이버페이', bank: '무통장 입금' };
   const body = `
 <section class="page-head"><div class="wrap"><h1>주문이 접수되었습니다</h1><p class="bluf">주문번호 <b>${esc(o.order_no)}</b> · ${STATUS[o.status]}</p></div></section>
 <section class="section"><div class="wrap narrow">
@@ -212,6 +225,7 @@ router.get('/order/:no', (req, res, next) => {
     ${o.coupon_discount ? `<dt>쿠폰 할인</dt><dd>-${money(o.coupon_discount)}</dd>` : ''}${o.point_used ? `<dt>적립금 사용</dt><dd>-${money(o.point_used)}</dd>` : ''}
     <dt><b>결제 금액</b></dt><dd><b>${money(o.total)}</b></dd></dl>
   ${o.pay_method === 'card' && /테스트 결제/.test(o.memo || '') ? '<div class="bank-box"><h2>테스트 결제가 완료되었습니다</h2><p>현재 결제 시스템이 테스트 모드라 실제로 돈이 결제되지 않았고, 주문도 접수되지 않았습니다. 상품을 구매하시려면 무통장 입금으로 주문하시거나 고객센터로 연락해 주세요.</p></div>' : ''}
+  ${['kakaopay', 'npay'].includes(o.pay_method) && o.status === 'paid' ? `<div class="bank-box"><h2>${PAYL[o.pay_method]} 결제 완료</h2><p>결제가 정상적으로 승인되었습니다. 상품 준비가 시작되면 알려드립니다.</p></div>` : ''}
   ${o.pay_method === 'card' && o.status === 'paid' ? '<div class="bank-box"><h2>카드 결제 완료</h2><p>결제가 정상적으로 승인되었습니다. 상품 준비가 시작되면 알려드립니다.</p></div>' : ''}
   ${o.pay_method === 'bank' ? `<div class="bank-box"><h2>입금 안내</h2><p>${esc(settings.cfg('bank_info') || '입금 계좌는 전화로 안내드립니다.')}</p><p class="note">입금자명과 주문자명이 다르면 요청 사항에 남겨 주세요. 입금 확인 후 상품을 준비합니다.</p></div>` : ''}
   <p class="center"><a class="btn btn-ghost" href="/order-lookup">주문조회</a> <a class="btn btn-gold" href="/products">쇼핑 계속하기</a></p>

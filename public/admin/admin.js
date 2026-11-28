@@ -15,6 +15,7 @@
   const CAT = { goldbar: '골드바', silverbar: '실버바', women: '순금 여성', men: '순금 남성', baby: '순금 아기', gift: '순금 기념품', jewelry: '주얼리(14K·18K)' };
   const IK = { sell: '금·은 팔기', buy: '구매', visit: '출장 매입', consult: '상담' };
   const OL = { pending: '입금 대기', paid: '결제 완료', ready: '상품 준비 중', shipping: '배송 중', done: '배송 완료', cancel: '취소', refund: '환불' };
+  const PAYL = { bank: '무통장', card: '카드', kakaopay: '카카오페이', npay: '네이버페이' };
   const OTAG = { pending: 'warn', paid: 'gold', ready: 'gold', shipping: 'ok', done: '', cancel: 'bad', refund: 'bad' };
 
   let ME = null; let BADGE = {};
@@ -264,7 +265,8 @@ ${list.map(o => `<div class="orow ${['cancel', 'refund', 'done'].includes(o.stat
   <div class="o-main"><p class="o-items">${itemsText(o)}</p>
     <p class="o-to">${o.receive_method === 'pickup' ? `<b>매장 수령</b> · ${esc(o.buyer_name)} ${esc(o.buyer_phone)}` : `<b>${esc(o.receiver_name || o.buyer_name)}</b> ${esc(o.receiver_phone || o.buyer_phone)} · ${esc(o.addr1 || '')} ${esc(o.addr2 || '')}`}</p>
     ${o.memo ? `<p class="o-memo">배송 메모: ${esc(o.memo)}</p>` : ''}${o.admin_memo ? `<p class="o-admin">관리자 메모: ${esc(o.admin_memo)}</p>` : ''}
-    <p class="o-id">${esc(o.order_no)} · ${o.pay_method === 'card' ? '카드' : '무통장'} · ${o.member_id ? '회원' : '비회원'}</p></div>
+    ${o.fail_msg && !o.paid_at ? `<p class="o-memo">결제 실패: ${esc(o.fail_msg)}</p>` : ''}
+    <p class="o-id">${esc(o.order_no)} · ${PAYL[o.pay_method] || o.pay_method} · ${o.member_id ? '회원' : '비회원'}${o.src_text ? ` · 유입 ${esc(o.src_text)}` : ''}</p></div>
   <div class="o-side"><b>${num(o.total)}원</b><span><span class="tag ${OTAG[o.status] || ''}">${o.paid_at || o.pay_method === 'bank' ? OL[o.status] : '결제 미완료'}</span>${o.delayed ? ' <span class="tag bad">출고 지연</span>' : ''}</span>
     ${o.tracking_no ? `<span class="o-inv">${esc(o.courier || '')} ${esc(o.tracking_no)}</span>` : ''}<a class="btn sm" href="#/orders/${o.id}">자세히</a></div>
 </div>`).join('')}</section>`).join('') : '<div class="card"><p class="empty">이 조건에 맞는 주문이 없습니다.</p></div>'}`;
@@ -299,7 +301,7 @@ ${list.map(o => `<div class="orow ${['cancel', 'refund', 'done'].includes(o.stat
 
   async function orderDetail(id) {
     const d = await api('/orders/' + id);
-    const o = d.order, pickup = o.receive_method === 'pickup', card = o.pay_method === 'card';
+    const o = d.order, pickup = o.receive_method === 'pickup', card = o.pay_method !== 'bank', pg = d.pg || {}, sx = d.src;
     setTop('결제 주문 상세', { back: ['#/orders', '결제 주문'], desc: `${esc(o.order_no)} · ${dt(o.created_at)} 주문 · ${card ? '카드 결제' : '무통장 입금'} · ${pickup ? '매장 수령' : '택배'}` });
     const stop = ['cancel', 'refund'].includes(o.status);
     const steps = [['주문 접수', o.created_at], [card ? '결제 완료' : '입금 확인', o.paid_at], ['상품 준비 중', o.ready_at], [pickup ? '수령 준비 완료' : '배송 중', o.shipped_at], [pickup ? '수령 완료' : '배송 완료', o.done_at]];
@@ -317,12 +319,16 @@ ${o.delayed ? `<div class="box warn">결제 뒤 오래 지났는데 아직 발�
 <div class="cols">
   <div class="card"><h2>결제</h2><p class="h-sub">주문번호 ${esc(o.order_no)}</p>${kv([
     ['단계', `<span class="tag ${OTAG[o.status] || ''}">${o.paid_at || !card ? OL[o.status] : '결제 미완료'}</span>`],
-    ['결제 금액', `<b>${num(o.total)}원</b>`], ['결제 수단', card ? '카드(토스페이먼츠)' : '무통장 입금'],
+    ['결제 금액', `<b>${num(o.total)}원</b>`], ['결제 수단', !card ? '무통장 입금' : `${PAYL[o.pay_method]}${pg.pg === 'seed' ? ' (씨드페이먼츠)' : ''}${pg.env === 'test' ? ' · 테스트 서버' : ''}`],
+    pg.cardName ? ['카드', `${esc(pg.cardName)} ${esc(pg.cardNo || '')}${pg.quota && pg.quota !== '00' ? ` · ${esc(pg.quota)}개월` : ' · 일시불'}`] : null,
+    pg.authCode ? ['승인번호', esc(pg.authCode)] : null, pg.tid ? ['거래번호(TID)', `<span class="sub">${esc(pg.tid)}</span>`] : null,
+    pg.refunded ? ['취소한 금액', `${num(pg.refunded)}원`] : null,
+    pg.fail ? ['결제 실패', `<span class="up">${esc(pg.fail.msg || '')}</span>`] : null,
     ['상품 합계', `${num(o.items_total)}원`], ['배송비', `${num(o.shipping_fee)}원`],
     o.coupon_discount ? ['쿠폰', `-${num(o.coupon_discount)}원 <span class="sub">${esc(o.coupon_code || '')}</span>`] : null,
     o.point_used ? ['적립금 사용', `-${num(o.point_used)}원`] : null,
     o.point_earned ? ['적립 예정', `${num(o.point_earned)}원`] : null,
-    ['결제 시각', dt(o.paid_at)], o.pay_key ? ['결제 키', `<span class="sub">${esc(o.pay_key)}</span>`] : null,
+    ['결제 시각', dt(o.paid_at)], o.pay_key && !pg.tid ? ['결제 키', `<span class="sub">${esc(o.pay_key)}</span>`] : null,
   ])}</div>
   <div class="card"><h2>${pickup ? '매장 수령' : '배송'}</h2>${o.tracking_no ? `<p class="h-sub">${esc(o.courier || '')} ${esc(o.tracking_no)} · <a href="${naverTrack}" target="_blank" rel="noopener">배송 조회 ↗</a></p>` : '<p class="h-sub">아직 송장이 없습니다.</p>'}${kv([
     pickup ? null : ['받는 분', esc(o.receiver_name || o.buyer_name)], pickup ? null : ['연락처', esc(o.receiver_phone || o.buyer_phone)],
@@ -332,6 +338,7 @@ ${o.delayed ? `<div class="box warn">결제 뒤 오래 지났는데 아직 발�
     ['회원', d.member ? `${esc(d.member.name)} <span class="sub">${esc(d.member.email)} · 적립금 ${num(d.member.points)}원</span>` : '비회원'],
   ])}${shipForm}</div>
 </div>
+<div class="card"><h2>유입 경로</h2>${sx ? `<table class="list kv"><tbody><tr><th>결제로 이어진 유입</th><td><b>${esc(sx.last.group)}</b>${sx.last.kw ? ` · 검색어 '${esc(sx.last.kw)}'` : ''}${sx.last.host && !/검색$/.test(sx.last.group) ? ` · ${esc(sx.last.host)}` : ''}${sx.last.camp ? ` · ${esc(sx.last.camp)}` : ''}${sx.last.how ? ` · ${esc(sx.last.how)}` : ''}</td></tr><tr><th>처음 들어온 곳</th><td>${esc(sx.first.group)}${sx.first.kw ? ` · '${esc(sx.first.kw)}'` : ''} <span class="sub">${esc((sx.first.at || '').slice(0, 10))} · 첫 페이지 ${esc(sx.first.land || '/')}</span></td></tr><tr><th>방문 횟수·기기</th><td>${num(sx.visits)}번째 방문 · ${esc(sx.device || '')}${sx.app ? ` · ${esc(sx.app)}` : ''}</td></tr>${sx.last.ref ? `<tr><th>이전 페이지</th><td class="sub">${esc(sx.last.ref)}</td></tr>` : ''}</tbody></table>` : '<p class="empty">유입 기록이 없습니다(관리자 수동 주문이거나 브라우저가 기록을 막음).</p>'}</div>
 <div class="card"><h2>상품</h2>${d.items.map(i => `<div class="oitem">${i.image ? `<img src="${esc(i.image)}" alt="">` : '<span class="ph"></span>'}<div><b>${esc(i.name)}</b>${i.option_text ? `<br><span class="sub">${esc(i.option_text)}</span>` : ''}</div><div class="r nw">${num(i.unit_price)}원 × ${i.qty}<br><b>${num(i.unit_price * i.qty)}원</b></div></div>`).join('')}</div>
 <div class="cols">
   <div class="card"><h2>처리</h2><p class="h-sub">지금 단계: ${OL[o.status]}</p><div class="actions">
@@ -339,7 +346,7 @@ ${o.delayed ? `<div class="box warn">결제 뒤 오래 지났는데 아직 발�
     ${['ready', 'shipping', 'done'].includes(o.status) ? btn('back', '한 단계 되돌리기') : ''}
     ${o.status === 'pending' ? btn('cancel', '주문 취소', 'danger') : ''}${['paid', 'ready', 'shipping', 'done'].includes(o.status) ? btn('refund', '환불', 'danger') : ''}
     ${stop ? '<span class="help">더 처리할 일이 없습니다.</span>' : ''}</div>
-    <p class="help">${card ? '카드 주문의 「환불」은 토스페이먼츠 결제 취소까지 바로 진행됩니다.' : '무통장 주문의 「환불」은 손님 계좌로 직접 보낸 뒤 기록만 남깁니다.'}</p></div>
+    <p class="help">${card ? '카드·간편결제 주문의 「환불」은 결제 취소(씨드페이먼츠)까지 바로 진행됩니다.' : '무통장 주문의 「환불」은 손님 계좌로 직접 보낸 뒤 기록만 남깁니다.'}</p></div>
   <div class="card"><h2>관리자 메모</h2><p class="h-sub">손님에게는 보이지 않습니다. 통화 내용·특이 사항을 남겨 두세요.</p>
     <textarea id="amemo" style="min-height:90px">${esc(o.admin_memo || '')}</textarea><div class="actions"><button class="btn" data-act="memo" type="button">메모 저장</button></div></div>
 </div>
@@ -352,7 +359,7 @@ ${o.delayed ? `<div class="box warn">결제 뒤 오래 지났는데 아직 발�
       if (a === 'ship' || a === 'tracking') return run({ act: a, courier: $('#oc').value, tracking_no: $('#otn').value }, a === 'ship' ? '발송 처리했습니다.' : '송장을 고쳤습니다.');
       if (a === 'refund' || a === 'cancel') {
         modal(`<h2>${a === 'refund' ? '환불' : '주문 취소'}</h2>
-<div class="box ${a === 'refund' ? 'bad' : 'warn'}">${a === 'refund' ? (card ? `카드 결제 ${num(o.total)}원을 토스페이먼츠에서 바로 취소합니다. 취소한 결제는 되돌릴 수 없습니다.` : `손님 계좌로 ${num(o.total)}원을 직접 보낸 뒤 눌러 주세요. 이 버튼은 기록과 적립금·쿠폰 정리만 합니다.`) : '입금 전 주문을 취소합니다. 사용한 쿠폰과 적립금은 되돌려집니다.'}</div>
+<div class="box ${a === 'refund' ? 'bad' : 'warn'}">${a === 'refund' ? (card ? `${PAYL[o.pay_method]} 결제 ${num(o.total)}원을 결제대행사에서 바로 취소합니다. 취소한 결제는 되돌릴 수 없습니다.` : `손님 계좌로 ${num(o.total)}원을 직접 보낸 뒤 눌러 주세요. 이 버튼은 기록과 적립금·쿠폰 정리만 합니다.`) : '입금 전 주문을 취소합니다. 사용한 쿠폰과 적립금은 되돌려집니다.'}</div>
 <label>사유</label><input type="text" id="rsn" placeholder="예: 손님 요청 · 재고 없음 · 주소 오류">
 <div class="actions"><button class="btn danger" id="rGo" type="button">${a === 'refund' ? '환불하기' : '취소하기'}</button><button class="btn" type="button" id="rNo">닫기</button></div>`);
         $('#rNo').onclick = closeModal;
@@ -363,6 +370,30 @@ ${o.delayed ? `<div class="box warn">결제 뒤 오래 지났는데 아직 발�
       if (!confirm(`${label} 처리할까요?`)) return;
       await run({ act: a }, `${b.textContent} 처리했습니다.`);
     }));
+  }
+
+  // ── 결제(씨드페이먼츠) — 총괄 관리자: 상태·연결 점검·켜기/끄기 ──
+  async function payPanel() {
+    const st = await api('/pay/status').catch(() => null); if (!st) return;
+    const box = document.createElement('div'); box.className = 'card'; box.id = 'payCard';
+    const paint = (s, p) => {
+      box.innerHTML = `<div class="ch"><div><h2>카드·간편결제(씨드페이먼츠)</h2><p class="h-sub">신용·체크카드·카카오페이·네이버페이 · 상점 ID ${esc(s.mid)}${s.test ? ' · 테스트 서버' : ''}</p></div>
+        <span class="tag ${s.enabled ? 'ok' : 'warn'}">${s.enabled ? '홈페이지 결제 켜짐' : '꺼짐'}</span></div>
+        <table class="list kv"><tbody>
+        <tr><th>상점키</th><td>${s.keySet ? '<span class="tag ok">설정됨</span>' : '<span class="tag bad">없음 — Railway 변수 SEEDPAY_MERCHANT_KEY</span>'}</td></tr>
+        <tr><th>한국 중계</th><td>${s.relay.on ? `켜짐 · ${esc(s.relay.url)}` : '꺼짐(Railway 변수 SEEDPAY_RELAY_URL)'}<br><span class="sub">중계 키 해시(Supabase 함수 비밀값 RELAY_KEY_SHA256): ${esc(s.relay.keyHash || '-')}</span></td></tr>
+        <tr><th>결제통보 URL</th><td><span class="sub">${esc(s.notiUrl)}</span> — 가맹점 관리자 › 결제결과 통보관리에 등록</td></tr>
+        <tr><th>연결 점검</th><td>${p ? `<span class="tag ${p.verdict === 'ok' ? 'ok' : 'bad'}">${p.verdict === 'ok' ? '통과' : p.verdict === 'blocked' ? '해외 IP 차단(한국 중계 필요)' : '오류'}</span> <span class="sub">${p.via === 'relay' ? '중계 경유' : '직접'} · 승인 주소 응답 ${p.direct.status}${p.relay && p.relay.error ? ' · ' + esc(p.relay.error) : ''}</span>` : '<span class="sub">아직 점검 안 함</span>'}</td></tr>
+        </tbody></table>
+        <div class="actions"><button class="btn" id="payProbe" type="button">결제 서버 연결 점검</button>
+        <button class="btn ${s.enabled ? 'danger' : 'pri'}" id="payToggle" type="button">${s.enabled ? '홈페이지 결제 끄기' : '홈페이지 결제 켜기'}</button>
+        <a class="btn" href="/checkout?pg=test" target="_blank" rel="noopener">시험 결제 주소(/checkout?pg=test)</a></div>
+        <p class="help">결제를 꺼 둔 상태에서도 시험 결제 주소에서는 카드·간편결제를 쓸 수 있습니다. 켜기는 연결 점검이 통과해야 됩니다.</p>`;
+      $('#payProbe').onclick = (e) => busy(e.target, async () => { const r = await api('/pay/probe', { method: 'POST' }); paint(s, r); });
+      $('#payToggle').onclick = (e) => busy(e.target, async () => { if (!confirm(s.enabled ? '홈페이지 카드·간편결제를 끌까요?' : '홈페이지 카드·간편결제를 켤까요? 손님 주문서에 바로 보입니다.')) return; const r = await api('/pay/enable', { method: 'POST', body: { on: !s.enabled } }); toast(r.enabled ? '결제를 켰습니다' : '결제를 껐습니다'); paint(r, p); });
+    };
+    paint(st, null);
+    $('#view').prepend(box);
   }
 
   // ── 1:1 문의 ──
@@ -679,6 +710,7 @@ ${coupons.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name)}</td><td
         const r = await api('/home-faq', { method: 'POST', body: { rows } }); toast(r.count + '개 FAQ 저장');
       });
     }
+    if (isOwner()) payPanel();
     $('#shopForm').onsubmit = async (e) => {
       e.preventDefault();
       e.target.hidden_categories.value = $$('.hidecat').filter(c => c.checked).map(c => c.value).join(',');

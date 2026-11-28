@@ -694,3 +694,21 @@ table.lineup .lu-na{color:var(--muted);font-size:14px}
 /* 주얼리몰 퀵메뉴 5칸 (10-19) */
 .quick-menu.qm5{grid-template-columns:repeat(5,1fr)}
 @media (max-width:900px){.quick-menu.qm5{grid-template-columns:repeat(5,1fr);gap:6px}.quick-menu.qm5 .qm{padding:12px 4px}}
+
+/* 결제 수단(씨드페이먼츠 카드·카카오페이·네이버페이, 2026-11-28) */
+.pay-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0 10px}
+.pay-tile{position:relative;display:flex!important;flex-direction:column!important;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:10px 6px;border:1.5px solid #ddd6c8;border-radius:12px;background:#fff;cursor:pointer;font-weight:700;text-align:center;font-size:14px}
+.pay-tile input{position:absolute;opacity:0;pointer-events:none}
+.pay-tile small{font-weight:500;color:#8a8273;font-size:11.5px}
+.pay-tile:has(input:checked){border-color:#1a1712;box-shadow:0 0 0 1px #1a1712}
+.pay-tile.off{opacity:.45;cursor:not-allowed}
+.pay-tile .pt-ic{width:44px;height:18px;border-radius:5px;background:#f3eee2}
+.pay-card .pt-ic{background:linear-gradient(135deg,#3b3a38,#77746e)}
+.pay-kakaopay .pt-ic{background:#FEE500}
+.pay-npay .pt-ic{background:#03C75A}
+.pay-bank .pt-ic{background:#c9a227}
+.pd-easy{display:grid;grid-template-columns:1fr 1fr;gap:8px;grid-column:1/-1;margin-top:2px}
+.btn-easy{height:46px;border:0;border-radius:10px;font-weight:800;font-size:15px;cursor:pointer}
+.btn-easy.npay{background:#03C75A;color:#fff}
+.btn-easy.kakaopay{background:#FEE500;color:#191919}
+@media (max-width:640px){.pay-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}

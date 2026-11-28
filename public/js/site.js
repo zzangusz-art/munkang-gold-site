@@ -340,6 +340,7 @@
     };
     var cb = document.getElementById('pdCart'); if (cb) cb.addEventListener('click', function () { addCart(); });
     var bb = document.getElementById('pdBuy'); if (bb) bb.addEventListener('click', function () { addCart(function () { location.href = '/checkout'; }); });
+    document.querySelectorAll('[data-easy]').forEach(function (b) { b.addEventListener('click', function () { var m = b.getAttribute('data-easy'); addCart(function () { location.href = '/checkout?pay=' + m; }); }); });
     var like = document.getElementById('pdLike');
     if (like) like.addEventListener('click', function () {
       api('/wish/' + pid, {}).then(function (r) { like.classList.toggle('on', r.liked); msg(pdMsg, r.liked ? '찜 목록에 담았습니다.' : '찜을 해제했습니다.'); })
@@ -365,6 +366,9 @@
   if (co) {
     var sumBox = document.getElementById('coSum'), totalBox = document.getElementById('coTotal');
     var addrBox = document.getElementById('addrBox');
+    var payTotal = 0, coPay = document.getElementById('coPay');
+    var payLabel = function () { if (!coPay || !document.querySelector('.pay-tiles')) return; var pm = (co.querySelector('input[name=pay_method]:checked') || {}).value; coPay.textContent = pm === 'bank' ? '주문하기' : (payTotal ? won(payTotal) + ' 결제하기' : '결제하기'); };
+    try { var srcEl = document.getElementById('coSrc'); if (srcEl) srcEl.value = localStorage.getItem('mk_src') || ''; } catch (x) { /* 유입 경로 없음 */ }
     var quote = function () {
       var f = new FormData(co);
       api('/checkout/quote', { coupon_code: f.get('coupon_code'), point_use: f.get('point_use'), receive_method: f.get('receive_method') })
@@ -375,7 +379,7 @@
             (t.discount ? '<dt>쿠폰 할인</dt><dd>-' + won(t.discount) + '</dd>' : '') +
             (t.point ? '<dt>적립금 사용</dt><dd>-' + won(t.point) + '</dd>' : '') +
             (t.earn ? '<dt>적립 예정</dt><dd>' + won(t.earn) + '</dd>' : '');
-          totalBox.textContent = won(t.total);
+          totalBox.textContent = won(t.total); payTotal = t.total; payLabel();
           if (window.__toss) window.__toss.amount(t.total);
           if (t.couponMsg && f.get('coupon_code')) msg(co.querySelector('.form-msg'), t.couponMsg, true);
         }).catch(function () {});
@@ -383,6 +387,7 @@
     co.addEventListener('change', function (e) {
       if (e.target.name === 'receive_method') addrBox.style.display = e.target.value === 'pickup' ? 'none' : '';
       if (e.target.name === 'pay_method' && window.__tossToggle) window.__tossToggle(e.target.value === 'card');
+      if (e.target.name === 'pay_method') { var bn = document.getElementById('bankNote'); if (bn && document.querySelector('.pay-tiles')) bn.hidden = e.target.value !== 'bank'; payLabel(); }
       quote();
     });
     co.addEventListener('input', function (e) { if (e.target.name === 'point_use' || e.target.name === 'coupon_code') quote(); });
@@ -391,9 +396,43 @@
       e.preventDefault();
       var btn = co.querySelector('button[type=submit]'); btn.disabled = true;
       var o = {}; new FormData(co).forEach(function (v, k) { o[k] = v; }); o.agree = !!co.agree.checked;
-      api('/checkout', o).then(function (r) { if (r.pay && window.__toss) return window.__toss.pay(r.pay).catch(function (err) { msg(co.querySelector('.form-msg'), err.message || '결제를 시작하지 못했습니다.', true); btn.disabled = false; }); location.href = r.redirect; })
+      api('/checkout', o).then(function (r) { if (r.seed) return seedPay(r, o, btn); if (r.pay && window.__toss) return window.__toss.pay(r.pay).catch(function (err) { msg(co.querySelector('.form-msg'), err.message || '결제를 시작하지 못했습니다.', true); btn.disabled = false; }); location.href = r.redirect; })
         .catch(function (err) { msg(co.querySelector('.form-msg'), err.message, true); btn.disabled = false; });
     });
+  }
+
+  // ===== 씨드페이먼츠 결제창(카드·카카오페이·네이버페이) =====
+  function seedPay(r, o, btn) {
+    var box = co.querySelector('.form-msg');
+    var unlock = function (m, abandon) { btn.disabled = false; if (m) msg(box, m, true); if (abandon) { try { fetch('/api/pay/abandon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_no: r.order_no }), keepalive: true }); } catch (x) { /* 무시 */ } } };
+    return fetch('/api/pay/ready', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_no: r.order_no, test: !!o.pg_test }) })
+      .then(function (res) { return res.json().then(function (j) { if (!res.ok || !j.fields) throw new Error(j.error || '결제를 시작하지 못했습니다.'); return j; }); })
+      .then(function (p) {
+        if (Number(p.fields.goodsAmt) !== Number(r.total)) throw new Error('결제 금액이 바뀌었습니다. 주문서를 새로 불러와 주세요.');
+        return new Promise(function (ok, no) {
+          if (typeof window.SendPay === 'function') return ok(p);
+          var s = document.createElement('script'); s.src = p.script;
+          s.onload = function () { typeof window.SendPay === 'function' ? ok(p) : no(new Error('결제 창을 불러오지 못했습니다.')); };
+          s.onerror = function () { no(new Error('결제 창을 불러오지 못했습니다. 네트워크를 확인해 주세요.')); };
+          document.head.appendChild(s);
+        });
+      })
+      .then(function (p) {
+        window.addEventListener('message', function onMsg(e) { if (e.origin === p.base && Array.isArray(e.data) && e.data[0] === 'FAIL') { window.removeEventListener('message', onMsg); unlock('결제가 완료되지 않았습니다. 카드·결제 수단을 확인하고 다시 시도해 주세요.', true); } });
+        var old = document.getElementById('seed-pay-form'); if (old) old.remove();
+        var pf = document.createElement('form'); pf.id = 'seed-pay-form'; pf.name = 'payInit'; pf.method = 'post';
+        Object.keys(p.fields).forEach(function (k) { var i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = p.fields[k]; pf.appendChild(i); });
+        document.body.appendChild(pf);
+        window.pay_result_submit = function () {
+          var rf = document.payResult, want = new URL(p.returnUrl), to = null;
+          try { to = rf && new URL(rf.action, location.href); } catch (x) { to = null; }
+          if (!to || to.origin !== want.origin || to.pathname !== want.pathname) { unlock('결제 결과를 확인하지 못했습니다. 다시 시도해 주세요.', true); return; }
+          window.payResultSubmit();
+        };
+        window.pay_result_close = function () { unlock('결제 창을 닫았습니다. 결제하려면 다시 눌러 주세요.', true); };
+        window.SendPay(pf, p.mode);
+      })
+      .catch(function (err) { unlock(err.message || '결제를 시작하지 못했습니다.', true); });
   }
 
   // 회원·문의 폼
