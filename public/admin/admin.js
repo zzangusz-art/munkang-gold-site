@@ -587,7 +587,7 @@ ${sh.admin.length ? `<h3>관리자 화면</h3><div class="shots">${sh.admin.map(
 <label>노출 키워드(쉼표, meta keywords·키워드 허브 페이지) <input name="keywords" value="${esc(s.keywords)}"></label>
 <h3>매장 정보 <span class="muted small">(비워 두면 화면·스키마에서 생략)</span></h3><div class="row3">${F('phone', '상담 연락처(우측 버튼·전화)')}${F('phone2', '매장 문의전화')}${F('kakao_id', '카카오톡 ID')}</div><div class="row3">${F('address', '주소')}${F('address_detail', '상세 주소(건물·층·호)', '예: 한국주얼리랜드 2층')}${F('email', '이메일')}</div><div class="row3">${F('ceo', '대표자')}${F('biz_no', '사업자등록번호')}${F('privacy_officer', '개인정보보호책임자')}</div><div class="row3">${F('hours', '영업시간 문구')}${F('hours_open', '오픈(HH:MM)')}${F('hours_close', '마감(HH:MM)')}</div>
 <h3>채널 (sameAs·푸터·llms.txt)</h3><div class="row3">${F('kakao_channel', '카카오 오픈채팅 링크')}${F('naver_place', '네이버 플레이스')}${F('naver_blog', '네이버 블로그')}</div><div class="row3">${F('instagram', '인스타그램')}${F('youtube', '유튜브')}${F('threads', 'Threads')}</div><div class="row3">${F('daangn', '당근 업체 프로필')}${F('inblog_url', '인블로그 주소')}${F('old_site_url', '기존 홈페이지(전후 비교용)')}</div>
-<h3>검색엔진·분석</h3><div class="row3">${F('naver_verification', '네이버 서치어드바이저 소유확인')}${F('google_verification', '구글 서치콘솔 소유확인')}${F('ga_id', 'GA4 측정 ID', 'G-XXXX')}</div>
+<h3>검색엔진·분석</h3><div class="row3">${F('naver_verification', '네이버 서치어드바이저 소유확인')}${F('google_verification', '구글 서치콘솔 소유확인')}${F('ga_id', 'GA4 측정 ID', 'G-XXXX')}</div><div class="row3">${F('gtm_id', '구글 태그 관리자(GTM) ID', 'GTM-XXXX')}${F('naver_analytics_id', '네이버 애널리틱스 ID')}<span></span></div>
 <h3>프로젝트</h3><div class="row">${F('kickoff_date', '착수일(주차 계산 기준)')}<span></span></div>
 <button class="btn primary">저장</button></form>
 `;
