@@ -50,7 +50,7 @@ router.get('/health', async (req, res) => {
   noStore(res);
   const s = seed.status();
   let p = null; try { p = await seed.probe(req.query.force === '1'); } catch (e) { p = { verdict: 'error', error: e.message }; }
-  res.json({ keySet: s.keySet, mid: s.mid, test: s.test, enabled: s.enabled, relay: { on: s.relay.on }, verdict: p.verdict, via: p.via, direct: p.direct && p.direct.status, relayOk: p.relay && p.relay.ok });
+  res.json({ keySet: s.keySet, mid: s.mid, test: s.test, enabled: s.enabled, relay: { on: s.relay.on, keyHash: s.relay.keyHash } /* 해시만: 중계 함수 비밀값 RELAY_KEY_SHA256 */, verdict: p.verdict, via: p.via, direct: p.direct && p.direct.status, relayOk: p.relay && p.relay.ok });
 });
 
 module.exports = { router };
