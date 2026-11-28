@@ -98,6 +98,7 @@ router.get('/orders/:id', (req, res) => {
   res.json({
     pg: (() => { const p = require('../lib/seedpay').pgInfo(o); return { pg: p.pg || '', tid: p.tid || '', authCode: p.authCode || '', cardName: p.cardName || '', cardNo: p.cardNo || '', quota: p.quota || '', device: p.device || '', env: p.env || '', fail: p.fail || null, refunded: p.refunded || 0 }; })(),
     src: require('../lib/order-source').parse(o.src_json),
+    track: o.tracking_no ? require('../lib/courier').trackUrl(o.courier, o.tracking_no) : '',
     order: { ...o, delayed: ['paid', 'ready'].includes(o.status) && (o.paid_at || o.created_at) < now() - delayDays() * 86400 },
     items: cart.orderItems(o.id), member,
     logs: db.prepare('SELECT * FROM order_logs WHERE order_id=? ORDER BY at DESC, id DESC').all(o.id),

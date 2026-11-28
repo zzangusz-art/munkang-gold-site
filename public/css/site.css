@@ -712,3 +712,12 @@ table.lineup .lu-na{color:var(--muted);font-size:14px}
 .btn-easy.npay{background:#03C75A;color:#fff}
 .btn-easy.kakaopay{background:#FEE500;color:#191919}
 @media (max-width:640px){.pay-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 주문 화면 배송 단계(2026-11-28) */
+.ship-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 0 14px}
+.ship-steps .ss{text-align:center;color:#a39c8c;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.ship-steps .ss b{width:14px;height:14px;border-radius:50%;background:#e6e0d3;display:block}
+.ship-steps .ss.on{color:#1a1712;font-weight:700}.ship-steps .ss.on b{background:#c9a227}
+.ship-steps .ss small{font-weight:400;color:#8a8273;font-size:11px;min-height:14px}
+.ship-track{margin:-4px 0 16px}
+@media (max-width:560px){.ship-steps .ss span{font-size:11.5px}}

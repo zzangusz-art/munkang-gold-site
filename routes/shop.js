@@ -217,9 +217,14 @@ router.get('/order/:no', (req, res, next) => {
   const c = ctx(req, res);
   const items = cart.orderItems(o.id);
   const PAYL = { card: '신용·체크카드', kakaopay: '카카오페이', npay: '네이버페이', bank: '무통장 입금' };
+  const pickup = o.receive_method === 'pickup', stop = ['cancel', 'refund'].includes(o.status);
+  const steps = [['주문 접수', o.created_at], [o.pay_method === 'bank' ? '입금 확인' : '결제 완료', o.paid_at], ['상품 준비 중', o.ready_at], [pickup ? '수령 준비 완료' : '배송 중', o.shipped_at], [pickup ? '수령 완료' : '배송 완료', o.done_at]];
+  const track = o.tracking_no ? require('../lib/courier').trackUrl(o.courier, o.tracking_no) : '';
+  const shipBox = stop ? '' : `<div class="ship-steps">${steps.map(([l, ts]) => `<div class="ss${ts ? ' on' : ''}"><b></b><span>${l}</span><small>${ts ? new Date(ts * 1000).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</small></div>`).join('')}</div>${track ? `<p class="center ship-track">${esc(o.courier || '')} ${esc(o.tracking_no)} <a class="btn btn-ghost sm" href="${attr(track)}" target="_blank" rel="noopener">배송 조회</a></p>` : ''}`;
   const body = `
 <section class="page-head"><div class="wrap"><h1>주문이 접수되었습니다</h1><p class="bluf">주문번호 <b>${esc(o.order_no)}</b> · ${STATUS[o.status]}</p></div></section>
 <section class="section"><div class="wrap narrow">
+  ${shipBox}
   <ul class="co-items">${items.map((i) => `<li><b>${esc(i.name)}</b>${i.option_text ? ` <small>${esc(i.option_text)}</small>` : ''} <span>${i.qty}개</span><em>${money(i.unit_price * i.qty)}</em></li>`).join('')}</ul>
   <dl class="order-sum"><dt>상품 금액</dt><dd>${money(o.items_total)}</dd><dt>배송비</dt><dd>${o.shipping_fee ? money(o.shipping_fee) : '무료'}</dd>
     ${o.coupon_discount ? `<dt>쿠폰 할인</dt><dd>-${money(o.coupon_discount)}</dd>` : ''}${o.point_used ? `<dt>적립금 사용</dt><dd>-${money(o.point_used)}</dd>` : ''}

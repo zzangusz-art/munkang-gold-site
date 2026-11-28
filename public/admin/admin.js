@@ -145,7 +145,7 @@
   const pageName = (p) => `${esc(PAGE_NAME[p] || (p.startsWith('/products/') ? '상품 · ' + p.slice(10) : p.startsWith('/blog/') ? '글 · ' + p.slice(6) : p))}${PAGE_NAME[p] ? ` <span class="sub">${esc(p)}</span>` : ''}`;
   function bars(rows, total, type, name = (k) => esc(k)) {
     if (!rows.length) return '<p class="empty">아직 기록이 없습니다.</p>';
-    const max = rows[0].count || 1;
+    const max = Math.max(1, ...rows.map(r => r.count));
     return `<table class="list"><tbody>${rows.map(r => `<tr ${type ? `class="drill" data-drill="${type}" data-key="${esc(r.key)}"` : ''}><td>${name(r.key)}</td><td class="bar-td"><div class="bar"><span><i style="width:${Math.max(2, r.count / max * 100)}%"></i></span><em>${num(r.count)}</em></div></td><td class="r sub">${total ? Math.round(r.count / total * 1000) / 10 + '%' : ''}</td></tr>`).join('')}</tbody></table>`;
   }
 
@@ -204,13 +204,30 @@
   <div class="kpi"><span>사람 방문</span><b>${num(t.byAgent.human || 0)}회</b><small>하루 평균 ${num(Math.round((t.byAgent.human || 0) / Math.max(1, t.days)))}회</small></div>
   <div class="kpi"><span>AI 답변엔진 크롤러</span><b>${num(t.byAgent['ai-bot'] || 0)}회</b><small>ChatGPT·Perplexity·Claude 등</small></div>
   <div class="kpi"><span>검색엔진 크롤러</span><b>${num(t.byAgent['search-bot'] || 0)}회</b><small>네이버·구글·빙 등</small></div>
-  <div class="kpi"><span>기타 봇</span><b>${num(t.byAgent['other-bot'] || 0)}회</b><small>통계에서 뺀 자동 접속</small></div>
+  <div class="kpi"><span>방문자</span><b>${num((t.dims || {}).uv || 0)}명</b><small>하루 기준 중복 제외 · 바깥에서 들어온 방문 ${num((t.dims || {}).entries || 0)}회</small></div>
 </div>
 ${days.length > 1 ? `<div class="card"><h2>날짜별 흐름</h2><p class="h-sub">사람 방문 수 · 마우스를 올리면 그날 AI·검색 크롤러 수도 보입니다.</p>${chart(days, 'visits', { type: 'line', color: '#1A1712', label: '사람', unit: '회', extra: (x) => ` · AI ${x.ai} · 검색 ${x.search}` })}</div>` : ''}
 <div class="cols">
   <div class="card"><h2>유입 경로</h2><p class="h-sub">'직접 유입'은 주소를 바로 넣었거나 즐겨찾기로 들어온 방문입니다.</p>${bars(t.channels, t.total, 'channel')}</div>
   <div class="card"><h2>많이 본 페이지</h2><p class="h-sub">상위 15개</p>${bars(t.pages, t.total, 'page', pageName)}</div>
 </div>
+${t.dims ? `<div class="cols">
+  <div class="card"><h2>어디서 들어왔나</h2><p class="h-sub">바깥(검색·SNS·AI 답변·다른 사이트·직접 입력)에서 들어온 방문을 묶음별로 셉니다.</p>${bars(t.dims.entry, t.dims.entries, '')}
+    ${t.dims.entryHost.length ? `<details class="mini"><summary>사이트별 자세히</summary>${bars(t.dims.entryHost.map(r => ({ key: r.key.replace('|', ' · '), count: r.count })), t.dims.entries, '')}</details>` : ''}</div>
+  <div class="card"><h2>결제로 이어진 유입</h2><p class="h-sub">이 기간 결제 완료 주문의 마지막 유입 경로 · 건수와 금액</p>${t.dims.orderSrc.length ? `<table class="list"><thead><tr><th>유입 경로</th><th class="r">주문</th><th class="r">결제 금액</th></tr></thead><tbody>${t.dims.orderSrc.map(r => `<tr><td>${esc(r.key)}</td><td class="r">${num(r.count)}건</td><td class="r">${num(r.sum)}원</td></tr>`).join('')}</tbody></table>` : '<p class="empty">이 기간 결제 주문이 없습니다.</p>'}</div>
+</div>
+<div class="cols">
+  <div class="card"><h2>AI 답변에서 들어온 방문</h2><p class="h-sub">ChatGPT·Perplexity·Gemini 등 답변 속 링크를 눌러 들어온 사람 방문입니다(크롤러 아님).</p>${bars(t.dims.ai, t.dims.entries, '')}</div>
+  <div class="card"><h2>검색어</h2><p class="h-sub">이전 페이지 주소·광고 표시에 검색어가 남은 방문만 보입니다(네이버·구글은 대부분 숨김).</p>${bars(t.dims.kw, t.dims.entries, '')}</div>
+</div>
+<div class="cols">
+  <div class="card"><h2>직접 방문 자세히</h2><p class="h-sub">이전 페이지 주소가 없는 방문을 앱 안 브라우저·주소 입력 등으로 다시 나눕니다.</p>${bars(t.dims.how, t.dims.entries, '')}</div>
+  <div class="card"><h2>처음 들어온 페이지</h2><p class="h-sub">바깥에서 들어온 방문의 첫 페이지</p>${bars(t.dims.land, t.dims.entries, '', pageName)}</div>
+</div>
+<div class="cols">
+  <div class="card"><h2>기기</h2><p class="h-sub">방문자 기준</p>${bars(t.dims.device, t.dims.uv, '')}</div>
+  <div class="card"><h2>요일별 방문자</h2><p class="h-sub">이 기간 요일마다 합친 방문자 수</p>${bars(t.dims.week.slice(1).concat(t.dims.week.slice(0, 1)).map(r => ({ key: r.key + '요일', count: r.count })).sort(() => 0), t.dims.uv, '')}</div>
+</div>` : ''}
 <div class="cols">
   <div class="card"><h2>AI 답변엔진 크롤러</h2><p class="h-sub">AI 검색에 노출되기 전 단계 지표입니다.</p>${bars(t.aiBots, t.byAgent['ai-bot'], 'bot')}</div>
   <div class="card"><h2>검색엔진 크롤러</h2><p class="h-sub">검색 로봇이 수집해 간 기록입니다.</p>${bars(t.searchBots, t.byAgent['search-bot'], 'bot')}</div>
@@ -306,7 +323,7 @@ ${list.map(o => `<div class="orow ${['cancel', 'refund', 'done'].includes(o.stat
     const stop = ['cancel', 'refund'].includes(o.status);
     const steps = [['주문 접수', o.created_at], [card ? '결제 완료' : '입금 확인', o.paid_at], ['상품 준비 중', o.ready_at], [pickup ? '수령 준비 완료' : '배송 중', o.shipped_at], [pickup ? '수령 완료' : '배송 완료', o.done_at]];
     const kv = (rows) => `<table class="list kv"><tbody>${rows.filter(Boolean).map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</tbody></table>`;
-    const naverTrack = o.tracking_no ? `https://search.naver.com/search.naver?query=${encodeURIComponent((o.courier || '') + ' ' + o.tracking_no)}` : '';
+    const naverTrack = d.track || '';
     const btn = (act, label, cls = '') => `<button class="btn ${cls}" data-act="${act}" type="button">${label}</button>`;
     const shipForm = (['paid', 'ready', 'shipping'].includes(o.status)) ? `
       <div class="fgrid"><div><label class="sm">택배사</label><select id="oc">${d.couriers.map(x => `<option ${o.courier === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>

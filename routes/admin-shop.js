@@ -114,7 +114,7 @@ router.get('/shop-dash', (req, res) => {
 router.get('/traffic', (req, res) => {
   const traffic = require('../lib/traffic');
   const days = Math.min(90, Math.max(1, Number(req.query.days) || 7));
-  res.json(traffic.summary(days));
+  res.json({ ...traffic.summary(days), dims: traffic.dims(days) });
 });
 router.get('/traffic/drill', (req, res) => {
   const traffic = require('../lib/traffic');

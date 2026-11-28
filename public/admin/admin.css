@@ -205,3 +205,4 @@ pre{background:var(--soft);padding:10px;border-radius:8px;overflow:auto;font-siz
   .top .seg{width:100%}.top .seg a{flex:1;text-align:center}
   .modal-box{padding:20px 16px}
 }
+details.mini{margin-top:12px;font-size:13px}details.mini summary{cursor:pointer;color:var(--sub);font-weight:600}
