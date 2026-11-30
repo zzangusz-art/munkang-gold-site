@@ -54,6 +54,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const STAMP = (() => { try { return String(Math.max(...['css/site.css', 'js/site.js', 'admin/admin.js', 'admin/admin.css', 'img/og.png', 'img/hero.jpg', 'img/hero-mobile.jpg'].map(f => fs.statSync(path.join(PUBLIC_DIR, f)).mtimeMs))).slice(-8); } catch (_) { return String(Date.now()).slice(-8); } })();
 layout.setStamp(STAMP);
 // 관리자 화면 파일은 배포 즉시 반영되도록 매번 새 버전 확인(ETag) — 7일 캐시 때문에 옛 화면이 남던 문제
+app.use('/uploads/products', express.static(path.join(DATA_DIR, 'uploads', 'products'), { maxAge: '30d', index: false, fallthrough: false }));
 app.use(express.static(PUBLIC_DIR, { maxAge: '7d', index: false, setHeaders: (res, p) => { if (/\.html$/.test(p) || /[\\/]admin[\\/]/.test(p)) res.setHeader('Cache-Control', 'no-cache'); } }));
 
 // 임시 도메인(Railway *.up.railway.app 등)으로 접속되면 검색엔진 색인 금지
@@ -103,7 +104,8 @@ app.get(['/admin', '/admin/*'], (req, res) => {
   const ver = (f) => { try { return Math.floor(fs.statSync(path.join(dir, f)).mtimeMs).toString(36); } catch (_) { return '0'; } };
   const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
     .replace('/admin/admin.js"', `/admin/admin.js?v=${ver('admin.js')}"`)
-    .replace('/admin/admin.css"', `/admin/admin.css?v=${ver('admin.css')}"`);
+    .replace('/admin/admin.css"', `/admin/admin.css?v=${ver('admin.css')}"`)
+    .replace('/admin/product-admin.js"', `/admin/product-admin.js?v=${ver('product-admin.js')}"`);
   res.type('html').send(html);
 });
 

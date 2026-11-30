@@ -9,6 +9,7 @@ const auth = require('../lib/auth');
 const quotes = require('../lib/quotes');
 const spot = require('../lib/spot');
 const { now, kstDate, slugify, sanitizeHtml, truncate, stripHtml } = require('../lib/util');
+const crypto = require('crypto');
 const settings = require('../lib/settings');
 const providers = require('../lib/providers');
 const inblog = require('../lib/inblog');
@@ -94,19 +95,53 @@ router.post('/quotes/settings', (req, res) => { const b = req.body || {}; for (c
 
 // ── 제품 ──
 router.get('/karat', (req, res) => { const g = quotes.byCode('au999'); res.json({ factors: quotes.karatFactors(), pureSell: g ? (g.sell || g.buy) : null }); });
-router.get('/products', (req, res) => res.json(db.prepare("SELECT id,slug,category,name,metal,purity,weight_g,quote_code,labor,margin_pct,price_fixed,badge,featured,ready_today,karat_option,stone_json,section_tag,sort,status,ai_generated,updated_at,(body_html IS NOT NULL AND body_html<>'') has_body FROM products ORDER BY sort, id").all().map(p => ({ ...p, price: quotes.productPrice(p).price }))));
+router.get('/products', (req, res) => res.json(db.prepare("SELECT id,slug,category,name,metal,purity,weight_g,quote_code,labor,margin_pct,price_fixed,badge,featured,ready_today,karat_option,stone_json,section_tag,sort,status,ai_generated,updated_at,image,shipping_fee,stock,(SELECT COUNT(*) FROM product_options o WHERE o.product_id=products.id) opt_count,(body_html IS NOT NULL AND body_html<>'') has_body FROM products ORDER BY sort, id").all().map(p => ({ ...p, price: quotes.productPrice(p).price }))));
 router.get('/products/:id', (req, res) => { const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id); if (!p) return res.status(404).json({ error: 'not found' }); res.json({ ...p, price: quotes.productPrice(p) }); });
+// 상품 저장(편집 화면) — 사진 여러 장·상세 이미지·상품별 배송비·재고까지
+const pnum = (v) => (v === '' || v == null) ? null : Number(v);
+const urlList = (v) => { let a = v; if (typeof a === 'string') { try { a = JSON.parse(a || '[]'); } catch (_) { a = []; } } return (Array.isArray(a) ? a : []).map((u) => String(u || '').trim()).filter((u) => /^(\/uploads\/products\/|\/img\/|https:\/\/)/.test(u)).slice(0, 60); };
 router.post('/products', (req, res) => {
-  const b = req.body || {}; if (!b.name || !b.category) return res.status(400).json({ error: '이름·분류 필요' }); const ts = now();
-  const slug = b.slug || slugify(b.name, 'p-' + ts.toString(36)); const num = (v) => (v === '' || v == null) ? null : Number(v);
-  const vals = [slug, b.category, b.name, b.metal || 'gold', b.purity || '999.9', num(b.weight_g), b.quote_code || '', Number(b.labor) || 0, num(b.margin_pct), num(b.price_fixed), b.summary || '', sanitizeHtml(b.body_html || ''), b.faq_json || '[]', b.image || '', b.badge || '', b.featured ? 1 : 0, Number(b.sort) || 0, b.status || 'published', b.ready_today ? 1 : 0, b.karat_option ? 1 : 0, b.stone_json || '[]', b.section_tag || null, ts];
-  if (b.id) { db.prepare('UPDATE products SET slug=?,category=?,name=?,metal=?,purity=?,weight_g=?,quote_code=?,labor=?,margin_pct=?,price_fixed=?,summary=?,body_html=?,faq_json=?,image=?,badge=?,featured=?,sort=?,status=?,ready_today=?,karat_option=?,stone_json=?,section_tag=?,updated_at=? WHERE id=?').run(...vals, b.id); return res.json({ ok: true, id: b.id }); }
-  const info = db.prepare('INSERT INTO products (slug,category,name,metal,purity,weight_g,quote_code,labor,margin_pct,price_fixed,summary,body_html,faq_json,image,badge,featured,sort,status,ready_today,karat_option,stone_json,section_tag,updated_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...vals, ts);
+  const b = req.body || {}; if (!b.name || !b.category) return res.status(400).json({ error: '상품명과 분류를 넣어 주세요.' }); const ts = now();
+  let slug = String(b.slug || '').trim() || slugify(b.name, 'p-' + ts.toString(36));
+  const dup = db.prepare('SELECT id FROM products WHERE slug=?').get(slug); if (dup && String(dup.id) !== String(b.id || '')) slug = slug + '-' + ts.toString(36).slice(-4);
+  const imgs = urlList(b.images_json); const image = imgs[0] || String(b.image || '');
+  if (image && !imgs.length) imgs.push(image);
+  let faq = '[]'; try { faq = JSON.stringify((JSON.parse(b.faq_json || '[]') || []).filter((x) => x && x.q && x.a).map((x) => ({ q: String(x.q).slice(0, 300), a: String(x.a).slice(0, 2000) }))); } catch (_) { return res.status(400).json({ error: '자주 묻는 질문 형식이 맞지 않습니다.' }); }
+  const vals = [slug, b.category, String(b.name).slice(0, 120), b.metal || 'gold', b.purity || '999.9', pnum(b.weight_g), b.quote_code || '', Number(b.labor) || 0, pnum(b.margin_pct), pnum(b.price_fixed), b.summary || '', sanitizeHtml(b.body_html || ''), faq, image, b.badge || '', b.featured ? 1 : 0, Number(b.sort) || 0, b.status === 'draft' ? 'draft' : 'published', b.ready_today ? 1 : 0, b.karat_option ? 1 : 0, b.stone_json || '[]', b.section_tag || null, pnum(b.shipping_fee), JSON.stringify(urlList(b.detail_images)), JSON.stringify(imgs), pnum(b.stock), ts];
+  const cols = 'slug=?,category=?,name=?,metal=?,purity=?,weight_g=?,quote_code=?,labor=?,margin_pct=?,price_fixed=?,summary=?,body_html=?,faq_json=?,image=?,badge=?,featured=?,sort=?,status=?,ready_today=?,karat_option=?,stone_json=?,section_tag=?,shipping_fee=?,detail_images=?,images_json=?,stock=?,updated_at=?';
+  if (b.id) { db.prepare(`UPDATE products SET ${cols} WHERE id=?`).run(...vals, b.id); return res.json({ ok: true, id: Number(b.id), slug }); }
+  const names = cols.replace(/=\?/g, '');
+  const info = db.prepare(`INSERT INTO products (${names},created_at) VALUES (${vals.map(() => '?').join(',')},?)`).run(...vals, ts);
+  res.json({ ok: true, id: info.lastInsertRowid, slug });
+});
+// 목록에서 바로 고치기 — 바뀐 칸만 받아 한 번에 저장
+const BULK_FIELDS = { name: (v) => String(v || '').trim().slice(0, 120), category: (v) => String(v || ''), weight_g: pnum, labor: (v) => Number(v) || 0, price_fixed: pnum, badge: (v) => String(v || '').slice(0, 20), section_tag: (v) => v || null, sort: (v) => Number(v) || 0, featured: (v) => v ? 1 : 0, ready_today: (v) => v ? 1 : 0, status: (v) => v === 'draft' ? 'draft' : 'published', stock: pnum, shipping_fee: pnum };
+router.post('/products/bulk', (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 500) : []; let n = 0;
+  const tx = db.transaction(() => { for (const it of items) { const id = Number(it && it.id); if (!id) continue; const sets = [], vals = []; for (const [k, f] of Object.entries(BULK_FIELDS)) if (Object.prototype.hasOwnProperty.call(it, k)) { if (k === 'name' && !String(it.name || '').trim()) continue; sets.push(k + '=?'); vals.push(f(it[k])); } if (!sets.length) continue; db.prepare(`UPDATE products SET ${sets.join(',')}, updated_at=? WHERE id=?`).run(...vals, now(), id); n++; } });
+  tx(); res.json({ ok: true, updated: n });
+});
+router.post('/products/bulk-delete', (req, res) => { const ids = (req.body?.ids || []).map(Number).filter(Boolean); const tx = db.transaction(() => ids.forEach((id) => { db.prepare('DELETE FROM product_options WHERE product_id=?').run(id); db.prepare('DELETE FROM products WHERE id=?').run(id); })); tx(); res.json({ ok: true, deleted: ids.length }); });
+// 상품 복제 — 비공개로 만들어 바로 편집
+router.post('/products/:id/duplicate', (req, res) => {
+  const p = db.prepare('SELECT * FROM products WHERE id=?').get(req.params.id); if (!p) return res.status(404).json({ error: '상품이 없습니다.' });
+  const ts = now(); const copy = { ...p }; delete copy.id; copy.slug = p.slug + '-copy-' + ts.toString(36).slice(-4); copy.name = p.name + ' (복사본)'; copy.status = 'draft'; copy.created_at = ts; copy.updated_at = ts; copy.ai_generated = 0;
+  const keys = Object.keys(copy); const info = db.prepare(`INSERT INTO products (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => copy[k]));
+  const opts = db.prepare('SELECT kind,label,add_price,weight_mult,sort,active FROM product_options WHERE product_id=?').all(p.id);
+  const ins = db.prepare('INSERT INTO product_options (product_id,kind,label,add_price,weight_mult,sort,active) VALUES (?,?,?,?,?,?,?)'); opts.forEach((o) => ins.run(info.lastInsertRowid, o.kind, o.label, o.add_price, o.weight_mult, o.sort, o.active));
   res.json({ ok: true, id: info.lastInsertRowid });
 });
+// 편집 중 가격 미리 계산(저장 전)
+router.post('/products/price-preview', (req, res) => { const b = req.body || {}; const p = { metal: b.metal || 'gold', purity: b.purity || '', weight_g: pnum(b.weight_g), quote_code: b.quote_code || '', labor: Number(b.labor) || 0, margin_pct: pnum(b.margin_pct), price_fixed: pnum(b.price_fixed), category: b.category || '', karat_option: b.karat_option ? 1 : 0 }; try { res.json(quotes.productPrice(p)); } catch (e) { res.status(400).json({ error: e.message }); } });
 router.post('/products/:id/generate', async (req, res) => { try { const r = await generateOne({ type: 'product', productId: Number(req.params.id), slot: 'manual', forceTemplate: !!req.body?.template }); res.json({ ok: true, post: r.post, inblog: r.inblog }); } catch (e) { res.status(500).json({ error: e.message }); } });
-router.post('/products/upload-image', upload.single('file'), (req, res) => { if (!req.file || !/^image\//.test(req.file.mimetype)) return res.status(400).json({ error: '이미지 파일 필요' }); const dir = path.join(DATA_DIR, 'uploads', 'products'); fs.mkdirSync(dir, { recursive: true }); const ext = (req.file.originalname.match(/\.(png|jpe?g|webp)$/i) || ['.jpg'])[0].toLowerCase(); const name = `${Date.now()}${ext}`; fs.writeFileSync(path.join(dir, name), req.file.buffer); res.json({ ok: true, url: '/uploads/products/' + name }); });
-router.delete('/products/:id', (req, res) => { db.prepare('DELETE FROM products WHERE id=?').run(req.params.id); res.json({ ok: true }); });
+router.post('/products/upload-image', upload.single('file'), (req, res) => {
+  const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[req.file && req.file.mimetype];
+  if (!ext) return res.status(400).json({ error: 'JPG·PNG·WEBP·GIF 이미지만 올릴 수 있습니다.' });
+  const dir = path.join(DATA_DIR, 'uploads', 'products'); fs.mkdirSync(dir, { recursive: true });
+  const name = `${kstDate().replace(/-/g, '')}-${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}${ext}`; fs.writeFileSync(path.join(dir, name), req.file.buffer);
+  res.json({ ok: true, url: '/uploads/products/' + name, size: req.file.size });
+});
+router.delete('/products/:id', (req, res) => { db.prepare('DELETE FROM product_options WHERE product_id=?').run(req.params.id); db.prepare('DELETE FROM products WHERE id=?').run(req.params.id); res.json({ ok: true }); });
 
 // ── 콘텐츠(블로그·공지) ──
 router.get('/posts', (req, res) => {

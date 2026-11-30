@@ -181,7 +181,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS order_logs (
 CREATE INDEX IF NOT EXISTS idx_order_logs ON order_logs(order_id, at);`);
 addColumn('products', 'ready_today', 'INTEGER DEFAULT 0');   // 오늘 출발(즉시 수령) 표시
 addColumn('products', 'karat_option', 'INTEGER DEFAULT 0');  // 주얼리: 14K 기준 등록 + 18K 선택(중량 ×1.2)
-addColumn('products', 'stone_json', 'TEXT');                 // 스톤 옵션 [{name,add}] 모이사나이트·랩다이아 등
+addColumn('products', 'stone_json', 'TEXT');
+addColumn('products', 'images_json', 'TEXT');                // 상품 사진 여러 장 [url] — 첫 장이 대표(image)와 같음(2026-11-30)                 // 스톤 옵션 [{name,add}] 모이사나이트·랩다이아 등
 db.exec("UPDATE products SET category='gift' WHERE category IN ('baby','coin')");  // 카테고리 6종 개편(2026-09-16)
 db.exec("UPDATE products SET ready_today=1 WHERE ready_today=0 AND badge='오늘출발'");
 db.exec("DELETE FROM quote_history WHERE quote_id IN (SELECT id FROM quotes WHERE code='au916')");

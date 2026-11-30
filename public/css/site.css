@@ -702,13 +702,17 @@ table.lineup .lu-na{color:var(--muted);font-size:14px}
 .pay-tile small{font-weight:500;color:#8a8273;font-size:11.5px}
 .pay-tile:has(input:checked){border-color:#1a1712;box-shadow:0 0 0 1px #1a1712}
 .pay-tile.off{opacity:.45;cursor:not-allowed}
-.pay-tile .pt-ic{width:44px;height:18px;border-radius:5px;background:#f3eee2}
-.pay-card .pt-ic{background:linear-gradient(135deg,#3b3a38,#77746e)}
-.pay-kakaopay .pt-ic{background:#FEE500}
-.pay-npay .pt-ic{background:#03C75A}
-.pay-bank .pt-ic{background:#c9a227}
+.pt-ic{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:24px;line-height:1}
+.pt-ic svg{display:block}
+.pt-card svg{width:32px;height:22px;fill:none;stroke:#3b3a38;stroke-width:1.6;stroke-linecap:round}.pt-card svg .f{fill:#c9a227;stroke:none}
+.pt-bank svg{width:28px;height:24px;fill:none;stroke:#3b3a38;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}.pt-bank svg path:first-child{fill:#c9a227;stroke:#c9a227}
+.pt-kakao{background:#FEE500;border-radius:12px;padding:0 9px 0 7px;color:#191919}.pt-kakao svg{width:16px;height:15px;fill:#191919}
+.pt-npay{background:#03C75A;border-radius:6px;padding:0 8px 0 6px;color:#fff}.pt-npay svg{width:12px;height:12px;fill:#fff}
+.pt-kakao b,.pt-npay b{font:800 13px/1 Arial,Helvetica,sans-serif;letter-spacing:-.2px}
+.pay-tile:has(input:checked) .pt-card svg,.pay-tile:has(input:checked) .pt-bank svg{stroke:#1a1712}
 .pd-easy{display:grid;grid-template-columns:1fr 1fr;gap:8px;grid-column:1/-1;margin-top:2px}
-.btn-easy{height:46px;border:0;border-radius:10px;font-weight:800;font-size:15px;cursor:pointer}
+.btn-easy{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:46px;border:0;border-radius:10px;font-weight:800;font-size:15px;cursor:pointer}
+.btn-easy .pt-ic{background:none;padding:0;height:auto}.btn-easy.npay .pt-npay b{font-size:16px}.btn-easy.kakaopay .pt-kakao svg{width:19px;height:17px}.btn-easy.kakaopay .pt-kakao b{font-size:16px}
 .btn-easy.npay{background:#03C75A;color:#fff}
 .btn-easy.kakaopay{background:#FEE500;color:#191919}
 @media (max-width:640px){.pay-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -721,3 +725,16 @@ table.lineup .lu-na{color:var(--muted);font-size:14px}
 .ship-steps .ss small{font-weight:400;color:#8a8273;font-size:11px;min-height:14px}
 .ship-track{margin:-4px 0 16px}
 @media (max-width:560px){.ship-steps .ss span{font-size:11.5px}}
+
+/* 상품 사진 여러 장·상세 설명(관리자 에디터 결과) — 2026-11-30 */
+.pd-thumbs{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+.pd-thumb{flex:0 0 68px;height:68px;padding:0;border:2px solid transparent;border-radius:10px;overflow:hidden;background:#fff;cursor:pointer}
+.pd-thumb.on{border-color:var(--gold-d,#9a7420)}.pd-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.pd-body{font-size:16px;line-height:1.8;color:#222}
+.pd-body h2{font-size:24px;margin:32px 0 12px}.pd-body h3{font-size:19px;margin:24px 0 10px}.pd-body h4{font-size:16px;margin:18px 0 8px}
+.pd-body p{margin:0 0 14px}.pd-body img{max-width:100%;height:auto}
+.pd-body table{width:100%;border-collapse:collapse;margin:0 0 18px;font-size:15px}.pd-body th,.pd-body td{border:1px solid var(--line);padding:9px 12px;text-align:left}.pd-body th{background:#f7f5f0}
+.pd-body blockquote{margin:0 0 18px;padding:14px 18px;border-left:4px solid var(--gold,#c9a227);background:#fbf8ef}
+.pd-body hr{border:0;border-top:1px solid var(--line);margin:28px 0}.pd-body ul,.pd-body ol{padding-left:22px;margin:0 0 14px}
+.pd-faq h2{font-size:22px;margin:0 0 14px}
+@media (max-width:720px){.pd-thumb{flex-basis:56px;height:56px}.pd-body{font-size:15px}.pd-body h2{font-size:20px}.pd-body table{display:block;overflow-x:auto}}

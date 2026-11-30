@@ -20,9 +20,23 @@ const dateOf = (ts) => fmtKoDate(kstDate(new Date((ts || 0) * 1000)));
 const STATUS = { pending: '입금 대기', paid: '결제 완료', ready: '상품 준비', shipping: '배송 중', done: '배송 완료', cancel: '취소', refund: '환불' };
 
 // ── 상품 상세 (온라인몰형) ──
+// 결제 수단 아이콘(SVG) — 카드·은행은 선 아이콘, 간편결제는 각 서비스 색의 표식(2026-11-30)
+const PAY_ICON = {
+  card: '<span class="pt-ic pt-card" aria-hidden="true"><svg viewBox="0 0 32 22"><rect x="1" y="1" width="30" height="20" rx="3.5"/><path d="M1 7h30"/><rect x="5" y="12" width="7" height="4" rx="1" class="f"/><path d="M17 15h9"/></svg></span>',
+  kakaopay: '<span class="pt-ic pt-kakao" aria-hidden="true"><svg viewBox="0 0 20 18"><path d="M10 1.5C5 1.5 1 4.6 1 8.4c0 2.5 1.7 4.6 4.2 5.8l-1 3.6c-.1.3.3.6.6.4l4.2-2.8c.3 0 .7.1 1 .1 5 0 9-3.1 9-6.9S15 1.5 10 1.5z"/></svg><b>pay</b></span>',
+  npay: '<span class="pt-ic pt-npay" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 2h4.2l3.6 5.3V2H14v12H9.8L6.2 8.7V14H2z"/></svg><b>pay</b></span>',
+  bank: '<span class="pt-ic pt-bank" aria-hidden="true"><svg viewBox="0 0 28 24"><path d="M2 8.5 14 2l12 6.5z"/><path d="M5 11v8M11 11v8M17 11v8M23 11v8M2 22h24"/></svg></span>',
+};
+
 router.get('/products/:slug', (req, res, next) => {
   const p = db.prepare("SELECT * FROM products WHERE slug=? AND status='published'").get(req.params.slug);
-  if (!p || !quotes.sellable(p)) return next();
+  if (!p || !quotes.sellable(p)) {
+    // 판매 중지·숨김 상품, 예전 글의 잘못된 상품 주소(이름이 들어간 주소 등) → 404 대신 상품 목록으로(2026-11-30 링크 점검)
+    const key = String(req.params.slug || '').trim();
+    const known = p || db.prepare('SELECT id FROM products WHERE slug=? OR name=? OR replace(lower(name),\' \',\'\')=replace(lower(?),\' \',\'\')').get(key, key, key);
+    if (known || /^(goldbar|silverbar|silver|gold|baby|gift)/i.test(key)) return res.redirect(302, '/products');
+    return next();
+  }
   const s = settings.all(); const c = ctx(req, res);
   const opts = cart.options(p.id);
   const base = cart.priceWith(p, []);
@@ -30,6 +44,8 @@ router.get('/products/:slug', (req, res, next) => {
   const rel = db.prepare("SELECT * FROM products WHERE status='published' AND category=? AND id<>? ORDER BY sort, id LIMIT 4").all(p.category, p.id);
   const ship = p.shipping_fee == null ? cart.shippingFeeDefault() : p.shipping_fee;
   const detail = (() => { try { return JSON.parse(p.detail_images || '[]'); } catch (_) { return []; } })();
+  const pfaq = (() => { try { const a = JSON.parse(p.faq_json || '[]'); return Array.isArray(a) ? a.filter((x) => x && x.q && x.a) : []; } catch (_) { return []; } })();
+  const gallery = (() => { try { const a = JSON.parse(p.images_json || '[]'); return Array.isArray(a) && a.length ? a : (p.image ? [p.image] : []); } catch (_) { return p.image ? [p.image] : []; } })();
   const liked = c.me ? !!db.prepare('SELECT 1 FROM wishlists WHERE member_id=? AND product_id=?').get(c.me.id, p.id) : false;
   const optionBlock = Object.entries(opts).map(([kind, rows]) => `
     <label class="po-row"><span>${esc({ karat: '순도', size: '호수', design: '디자인', stone: '스톤', color: '색상' }[kind] || kind)}</span>
@@ -38,7 +54,8 @@ router.get('/products/:slug', (req, res, next) => {
   const body = `
 <section class="pd-wrap"><div class="wrap pd-grid" id="pdetail" data-id="${p.id}">
   <div class="pd-gallery">
-    <div class="pd-main">${p.image ? `<img src="${attr(p.image)}" alt="${attr(p.name)}">` : `<span class="pc-glyph">${p.metal === 'silver' ? 'Ag' : 'Au'}</span>`}</div>
+    <div class="pd-main">${p.image ? `<img src="${attr(p.image)}" alt="${attr(p.name)}" id="pdMainImg">` : `<span class="pc-glyph">${p.metal === 'silver' ? 'Ag' : 'Au'}</span>`}</div>
+    ${gallery.length > 1 ? `<div class="pd-thumbs">${gallery.map((u, i) => `<button type="button" class="pd-thumb${i === 0 ? ' on' : ''}" data-img="${attr(u)}" aria-label="사진 ${i + 1}"><img src="${attr(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
   </div>
   <div class="pd-info">
     <p class="pd-cat">${esc(CAT_LABEL[p.category] || '상품')}</p>
@@ -54,7 +71,7 @@ router.get('/products/:slug', (req, res, next) => {
       <button type="button" class="pd-like${liked ? ' on' : ''}" id="pdLike" aria-label="찜하기">♥</button>
       <button type="button" class="btn btn-ghost lg" id="pdCart">장바구니</button>
       <button type="button" class="btn btn-gold lg" id="pdBuy">구매하기</button>
-      ${require('../lib/seedpay').enabled() ? '<div class="pd-easy"><button type="button" class="btn-easy npay" data-easy="npay" aria-label="네이버페이로 구매">N pay 구매</button><button type="button" class="btn-easy kakaopay" data-easy="kakaopay" aria-label="카카오페이로 구매">카카오페이 구매</button></div>' : ''}
+      ${require('../lib/seedpay').enabled() ? '<div class="pd-easy"><button type="button" class="btn-easy npay" data-easy="npay" aria-label="네이버페이로 구매">${PAY_ICON.npay}<span>구매</span></button><button type="button" class="btn-easy kakaopay" data-easy="kakaopay" aria-label="카카오페이로 구매">${PAY_ICON.kakaopay}<span>구매</span></button></div>' : ''}
     </div>
     <p class="form-msg" id="pdMsg" aria-live="polite"></p>
   </div>
@@ -71,10 +88,11 @@ router.get('/products/:slug', (req, res, next) => {
   <details class="faq-item"><summary>교환·반품·환불 안내</summary><div class="faq-a">상품을 받은 날부터 7일 이내 교환·반품을 신청할 수 있습니다. 착용·훼손으로 가치가 줄었거나, 사전 동의를 받은 주문 제작 상품은 제한됩니다. 단순 변심 반품은 왕복 배송비가 고객 부담이며, 반품 확인 후 3영업일 안에 환불합니다. <a href="/policy">자세히 보기</a></div></details>
 </div></section>
 
-<section class="section pd-detail"><div class="wrap narrow">
+<section class="section pd-detail"><div class="wrap narrow pd-body">
   ${detail.map((u) => `<img src="${attr(u)}" alt="${attr(p.name)} 상세 이미지" loading="lazy">`).join('')}
   ${p.body_html || ''}
 </div></section>
+${pfaq.length ? `<section class="section pd-faq"><div class="wrap narrow"><h2>자주 묻는 질문</h2>${pfaq.map((x) => `<details class="faq-item"><summary>${esc(x.q)}</summary><div class="faq-a">${esc(x.a)}</div></details>`).join('')}</div></section>` : ''}
 
 ${rel.length ? `<section class="section"><div class="wrap"><div class="sec-head"><div><h2>함께 보면 좋은 상품</h2></div></div><div class="pgrid">${rel.map(productCard).join('')}</div></div></section>` : ''}`;
 
@@ -84,11 +102,11 @@ ${rel.length ? `<section class="section"><div class="wrap"><div class="sec-head"
     path: `/products/${p.slug}`, body, bodyClass: 'shop pdetail-page', ...c,
     breadcrumbs: [{ name: '상품', href: '/products' }, { name: p.name, href: `/products/${p.slug}` }],
     jsonld: [{
-      '@context': 'https://schema.org', '@type': 'Product', name: p.name, sku: p.slug, image: p.image ? settings.siteUrl() + p.image : undefined,
+      '@context': 'https://schema.org', '@type': 'Product', name: p.name, sku: p.slug, image: gallery.length ? gallery.map((u) => (/^https:/.test(u) ? u : settings.siteUrl() + u)) : undefined,
       description: p.summary || p.name, brand: { '@type': 'Brand', name: '문강금은' },
       offers: base.price ? { '@type': 'Offer', price: base.price, priceCurrency: 'KRW', availability: 'https://schema.org/InStock', url: `${settings.siteUrl()}/products/${p.slug}` } : undefined,
       aggregateRating: reviews.length ? { '@type': 'AggregateRating', ratingValue: Math.round(reviews.reduce((a, r) => a + r.rating, 0) / reviews.length * 10) / 10, reviewCount: reviews.length } : undefined,
-    }],
+    }].concat(pfaq.length ? [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: pfaq.map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } })) }] : []),
   }));
 });
 
@@ -153,7 +171,7 @@ router.get('/checkout', (req, res) => {
       const pgTest = req.query.pg === 'test', on = seed.enabled() || pgTest;
       const want = ['card', 'kakaopay', 'npay', 'bank'].includes(req.query.pay) ? req.query.pay : (on ? 'card' : 'bank');
       const pick = on ? want : 'bank';
-      const tile = (v, label, sub) => `<label class="pay-tile pay-${v}${!on && v !== 'bank' ? ' off' : ''}"><input type="radio" name="pay_method" value="${v}"${pick === v ? ' checked' : ''}${!on && v !== 'bank' ? ' disabled' : ''}><span class="pt-ic"></span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</label>`;
+      const tile = (v, label, sub) => `<label class="pay-tile pay-${v}${!on && v !== 'bank' ? ' off' : ''}"><input type="radio" name="pay_method" value="${v}"${pick === v ? ' checked' : ''}${!on && v !== 'bank' ? ' disabled' : ''}>${PAY_ICON[v]}<b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</label>`;
       return `<div class="pay-tiles">${tile('card', '신용·체크카드', '')}${tile('kakaopay', '카카오페이', '')}${tile('npay', '네이버페이', '')}${tile('bank', '무통장 입금', '')}</div>
       ${pgTest ? '<input type="hidden" name="pg_test" value="1"><p class="note">시험 결제 주소입니다. 실제 카드로 결제되며, 관리자에서 취소할 수 있습니다.</p>' : !on ? '<p class="note">카드·간편결제는 준비 중입니다. 지금은 무통장 입금으로 주문해 주세요.</p>' : ''}`;
     })()}

@@ -317,6 +317,7 @@
   var pd = document.getElementById('pdetail');
   if (pd) {
     var pid = Number(pd.dataset.id);
+    [].slice.call(pd.querySelectorAll('.pd-thumb')).forEach(function (t) { t.addEventListener('click', function () { var m = document.getElementById('pdMainImg'); if (m) m.src = t.dataset.img; [].slice.call(pd.querySelectorAll('.pd-thumb')).forEach(function (x) { x.classList.toggle('on', x === t); }); }); });
     var selects = [].slice.call(pd.querySelectorAll('[data-opt]'));
     var qty = document.getElementById('pdQty');
     var priceEl = document.getElementById('pdPrice'), totalEl = document.getElementById('pdTotal');
