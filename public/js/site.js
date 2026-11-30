@@ -386,7 +386,7 @@
         }).catch(function () {});
     };
     co.addEventListener('change', function (e) {
-      if (e.target.name === 'receive_method') addrBox.style.display = e.target.value === 'pickup' ? 'none' : '';
+      if (e.target.name === 'receive_method') { var pk = e.target.value === 'pickup'; addrBox.hidden = pk; var pb = document.getElementById('pickupBox'); if (pb) pb.hidden = !pk; }
       if (e.target.name === 'pay_method' && window.__tossToggle) window.__tossToggle(e.target.value === 'card');
       if (e.target.name === 'pay_method') { var bn = document.getElementById('bankNote'); if (bn && document.querySelector('.pay-tiles')) bn.hidden = e.target.value !== 'bank'; payLabel(); }
       quote();
@@ -441,7 +441,8 @@
     var f = document.getElementById(id); if (!f) return;
     f.addEventListener('submit', function (e) {
       e.preventDefault();
-      var o = {}; new FormData(f).forEach(function (v, k) { o[k] = v; });
+      if (f.pw2 && f.pw.value !== f.pw2.value) { msg(f.querySelector('.form-msg'), '비밀번호 확인이 맞지 않습니다.', true); f.pw2.focus(); return; }
+      var o = {}; new FormData(f).forEach(function (v, k) { o[k] = v; }); delete o.pw2;
       if (f.agree) o.agree = f.agree.checked;
       if (f.marketing) o.marketing = f.marketing.checked;
       var btn = f.querySelector('button[type=submit]'); btn.disabled = true;
@@ -543,4 +544,61 @@
       });
     },
   };
+})();
+
+
+// 주문서·회원가입 편의 기능(2026-11-30): 휴대폰 번호 자동 하이픈 · 주문자와 같음 · 주소 찾기(카카오 우편번호) · 배송 요청 · 비밀번호 보기 · 모두 동의
+(function () {
+  var $$ = function (sel, r) { return [].slice.call((r || document).querySelectorAll(sel)); };
+  var fmtPhone = function (v) { var d = String(v || '').replace(/\D/g, '').slice(0, 11); if (/^02/.test(d)) return d.length < 3 ? d : d.length < 6 ? d.slice(0, 2) + '-' + d.slice(2) : d.length < 10 ? d.slice(0, 2) + '-' + d.slice(2, 5) + '-' + d.slice(5) : d.slice(0, 2) + '-' + d.slice(2, 6) + '-' + d.slice(6, 10); return d.length < 4 ? d : d.length < 8 ? d.slice(0, 3) + '-' + d.slice(3) : d.length < 11 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7); };
+  $$('[data-phone]').forEach(function (el) { if (el.value) el.value = fmtPhone(el.value); el.addEventListener('input', function () { var end = el.selectionEnd === el.value.length; el.value = fmtPhone(el.value); if (end) el.setSelectionRange(el.value.length, el.value.length); }); });
+
+  // 주문하시는 분과 같아요
+  var co = document.getElementById('checkoutForm'), same = document.getElementById('sameBuyer');
+  if (co && same) {
+    var pairs = [['buyer_name', 'receiver_name'], ['buyer_phone', 'receiver_phone']];
+    var copy = function () { if (!same.checked) return; pairs.forEach(function (p) { co[p[1]].value = co[p[0]].value; }); };
+    if (pairs.some(function (p) { return co[p[1]].value && co[p[1]].value !== co[p[0]].value; })) same.checked = false;
+    copy();
+    same.addEventListener('change', function () { if (same.checked) copy(); else { co.receiver_name.focus(); } });
+    pairs.forEach(function (p) { co[p[0]].addEventListener('input', copy); co[p[1]].addEventListener('input', function () { if (same.checked && co[p[1]].value !== co[p[0]].value) same.checked = false; }); });
+    var req = document.getElementById('shipReq'), last = '';
+    if (req) req.addEventListener('change', function () { var m = co.memo; if (req.value === '__own') { m.focus(); return; } if (!m.value.trim() || m.value === last) { m.value = req.value; last = req.value; } else if (req.value) { m.value = req.value + '\n' + m.value; last = ''; } });
+  }
+
+  // 주소 찾기(카카오 우편번호 서비스) — 불러오지 못하면 직접 입력
+  var pcLoad = null;
+  var loadPc = function () { if (window.daum && window.daum.Postcode) return Promise.resolve(); if (pcLoad) return pcLoad; pcLoad = new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'; sc.onload = ok; sc.onerror = function () { pcLoad = null; no(); }; document.head.appendChild(sc); }); return pcLoad; };
+  $$('[data-find-addr]').forEach(function (btn) {
+    var f = btn.closest('form'), layer = f.querySelector('.addr-layer'), body = layer && layer.querySelector('.addr-layer-body');
+    var close = function () { if (layer) { layer.hidden = true; body.innerHTML = ''; } };
+    if (layer) layer.querySelector('[data-addr-close]').addEventListener('click', close);
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      loadPc().then(function () {
+        btn.disabled = false; layer.hidden = false;
+        new window.daum.Postcode({
+          oncomplete: function (d) {
+            var extra = d.userSelectedType === 'R' && d.buildingName ? ' (' + d.buildingName + ')' : '';
+            f.zipcode.value = d.zonecode; f.addr1.value = (d.userSelectedType === 'R' ? d.roadAddress : d.jibunAddress) + extra;
+            close(); f.addr2.focus(); f.zipcode.dispatchEvent(new Event('change', { bubbles: true }));
+          },
+          width: '100%', height: '100%',
+        }).embed(body);
+        layer.scrollIntoView({ block: 'nearest' });
+      }).catch(function () { btn.disabled = false; alert('주소 찾기를 불러오지 못했습니다. 주소를 직접 입력해 주세요.'); f.addr1.focus(); });
+    });
+  });
+
+  // 비밀번호 보기 · 확인 · 모두 동의
+  $$('[data-pw-eye]').forEach(function (b) { b.addEventListener('click', function () { var i = b.parentNode.querySelector('input'); var show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? '숨기기' : '보기'; b.setAttribute('aria-label', show ? '비밀번호 숨기기' : '비밀번호 보기'); }); });
+  var sf = document.getElementById('signupForm');
+  if (sf) {
+    var hint = document.getElementById('pwHint');
+    var chk = function () { var a = sf.pw.value, b = sf.pw2.value; if (!a && !b) { hint.textContent = ''; hint.className = 'pw-hint'; return; } if (a.length < 8) { hint.textContent = '비밀번호는 8자 이상이어야 합니다.'; hint.className = 'pw-hint bad'; return; } if (b && a !== b) { hint.textContent = '비밀번호 확인이 맞지 않습니다.'; hint.className = 'pw-hint bad'; return; } hint.textContent = b ? '비밀번호가 맞습니다.' : ''; hint.className = 'pw-hint ok'; };
+    sf.pw.addEventListener('input', chk); sf.pw2.addEventListener('input', chk);
+    var all = sf.querySelector('[data-agree-all]'), each = $$('[data-agree]', sf);
+    all.addEventListener('change', function () { each.forEach(function (x) { x.checked = all.checked; }); });
+    each.forEach(function (x) { x.addEventListener('change', function () { all.checked = each.every(function (y) { return y.checked; }); }); });
+  }
 })();

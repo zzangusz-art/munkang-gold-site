@@ -146,25 +146,37 @@ router.get('/checkout', (req, res) => {
   const body = `
 <section class="page-head"><div class="wrap"><h1>주문서 작성</h1></div></section>
 <section class="section"><div class="wrap cart-grid">
-  <form class="checkout-form" id="checkoutForm">
-    <h2>주문 상품</h2>
-    <ul class="co-items">${items.map((r) => `<li><b>${esc(r.product.name)}</b>${r.option_text ? ` <small>${esc(r.option_text)}</small>` : ''} <span>${r.qty}개</span><em>${money(r.line_total)}</em></li>`).join('')}</ul>
-    <h2>주문자</h2>
-    <div class="row"><label>이름 <input name="buyer_name" required maxlength="40" value="${attr(m ? m.name : '')}"></label><label>연락처 <input name="buyer_phone" required maxlength="20" inputmode="tel" value="${attr(m ? m.phone || '' : '')}" placeholder="010-0000-0000"></label></div>
-    <label>이메일 <input name="buyer_email" type="email" maxlength="80" value="${attr(m ? m.email : '')}"></label>
-    <h2>수령 방법</h2>
-    <div class="radio-row"><label><input type="radio" name="receive_method" value="delivery" checked> 택배 배송</label><label><input type="radio" name="receive_method" value="pickup"> 매장 수령(종로3가)</label></div>
-    <div id="addrBox">
-      <div class="row"><label>받는 분 <input name="receiver_name" maxlength="40" value="${attr(m ? m.name : '')}"></label><label>연락처 <input name="receiver_phone" maxlength="20" inputmode="tel" value="${attr(m ? m.phone || '' : '')}"></label></div>
-      <div class="row"><label>우편번호 <input name="zipcode" maxlength="10" value="${attr(m ? m.zipcode || '' : '')}"></label><label>주소 <input name="addr1" maxlength="120" value="${attr(m ? m.addr1 || '' : '')}"></label></div>
-      <label>상세 주소 <input name="addr2" maxlength="120" value="${attr(m ? m.addr2 || '' : '')}"></label>
+  <form class="checkout-form co2" id="checkoutForm">
+    <div class="co-card"><h2><i>1</i>주문 상품 <small>${items.length}개</small></h2>
+    <ul class="co-items">${items.map((r) => `<li><span class="co-thumb">${r.product.image ? `<img src="${attr(r.product.image)}" alt="" loading="lazy">` : ''}</span><span class="co-name"><b>${esc(r.product.name)}</b>${r.option_text ? `<small>${esc(r.option_text)}</small>` : ''}<small>수량 ${r.qty}개</small></span><em>${money(r.line_total)}</em></li>`).join('')}</ul></div>
+
+    <div class="co-card"><h2><i>2</i>주문하시는 분</h2>
+    ${m ? '' : `<p class="co-login">회원이시면 <a href="/login?next=/checkout">로그인</a>하고 주문하세요. 적립금을 받고 주문·배송을 한곳에서 볼 수 있습니다. 비회원도 바로 주문할 수 있습니다.</p>`}
+    <div class="row"><label>이름 <input name="buyer_name" required maxlength="40" autocomplete="name" value="${attr(m ? m.name : '')}"></label><label>휴대폰 번호 <input name="buyer_phone" required maxlength="13" inputmode="tel" autocomplete="tel" data-phone value="${attr(m ? m.phone || '' : '')}" placeholder="010-0000-0000"></label></div>
+    <label><span class="lb">이메일 <span class="opt">선택 · 주문 확인 메일을 보내 드립니다</span></span><input name="buyer_email" type="email" maxlength="80" autocomplete="email" value="${attr(m ? m.email : '')}"></label></div>
+
+    <div class="co-card"><h2><i>3</i>받는 방법</h2>
+    <div class="seg-tiles"><label class="seg"><input type="radio" name="receive_method" value="delivery" checked><b>택배 배송</b><small>${cart.freeShipOver() ? `${fmtNum(cart.freeShipOver())}원 이상 무료 배송` : '배송비 별도'}</small></label><label class="seg"><input type="radio" name="receive_method" value="pickup"><b>매장에서 받기</b><small>종로3가 매장 · 배송비 없음</small></label></div>
+    <div id="addrBox" class="co-addr">
+      <label class="co-same"><input type="checkbox" id="sameBuyer"${m || true ? ' checked' : ''}> 주문하시는 분과 같아요</label>
+      <div class="row"><label>받는 분 <input name="receiver_name" maxlength="40" autocomplete="shipping name" value="${attr(m ? m.name : '')}"></label><label>받는 분 휴대폰 <input name="receiver_phone" maxlength="13" inputmode="tel" autocomplete="shipping tel" data-phone value="${attr(m ? m.phone || '' : '')}" placeholder="010-0000-0000"></label></div>
+      <label>주소</label>
+      <div class="zip-row"><input name="zipcode" maxlength="10" inputmode="numeric" autocomplete="shipping postal-code" placeholder="우편번호" value="${attr(m ? m.zipcode || '' : '')}"><button type="button" class="btn btn-ghost" data-find-addr>주소 찾기</button></div>
+      <input name="addr1" maxlength="120" autocomplete="shipping address-line1" placeholder="도로명 주소" value="${attr(m ? m.addr1 || '' : '')}" aria-label="주소">
+      <input name="addr2" maxlength="120" autocomplete="shipping address-line2" placeholder="상세 주소(동·호수)" value="${attr(m ? m.addr2 || '' : '')}" aria-label="상세 주소">
+      <div class="addr-layer" hidden><div class="addr-layer-head"><b>주소 찾기</b><button type="button" data-addr-close aria-label="닫기">×</button></div><div class="addr-layer-body"></div></div>
+      <label>배송 요청 <select id="shipReq"><option value="">선택하지 않음</option><option>문 앞에 놓아 주세요</option><option>경비실에 맡겨 주세요</option><option>배송 전에 연락 주세요</option><option>부재 시 문자 남겨 주세요</option><option value="__own">직접 입력</option></select></label>
     </div>
-    <label>요청 사항 <textarea name="memo" rows="3" maxlength="500" placeholder="각인 문구, 방문 희망 일시 등"></textarea></label>
-    <h2>할인</h2>
+    <div id="pickupBox" class="co-pickup" hidden><b>문강금은 매장</b><p>${esc(settings.cfg('address') || '')}${settings.cfg('address_detail') ? ' ' + esc(settings.cfg('address_detail')) : ''}<br>${esc(settings.cfg('hours') || '')}</p><small>결제 후 준비되면 연락드립니다. 방문 희망 날짜·시간을 아래 요청 사항에 적어 주세요.</small></div>
+    <label><span class="lb">요청 사항 <span class="opt">선택</span></span><textarea name="memo" rows="2" maxlength="500" placeholder="각인 문구, 방문 희망 일시 등"></textarea></label></div>
+
+    <div class="co-card"><h2><i>4</i>할인</h2>
+    <details class="co-disc"${m && m.points ? ' open' : ''}><summary>쿠폰·적립금 사용 ${m ? `<small>보유 적립금 ${fmtNum(m.points)}원</small>` : ''}</summary>
     <div class="row"><label>쿠폰 번호 <input name="coupon_code" maxlength="30" placeholder="쿠폰이 있으면 입력"></label>
       <label>적립금 사용 <input name="point_use" type="number" min="0" step="10" value="0" ${m ? '' : 'disabled placeholder="회원 전용"'}></label></div>
-    ${m ? `<p class="note">보유 적립금 ${fmtNum(m.points)}원</p>` : '<p class="note"><a href="/login?next=/checkout">로그인</a>하시면 적립금·쿠폰을 사용하고 주문 내역을 조회할 수 있습니다.</p>'}
-    <h2>결제 수단</h2>
+    ${m ? '' : '<p class="note"><a href="/login?next=/checkout">로그인</a>하시면 적립금을 쓸 수 있습니다.</p>'}</details></div>
+
+    <div class="co-card"><h2><i>5</i>결제 수단</h2>
     ${(() => {
       const seed = require('../lib/seedpay');
       if (!seed.keySet()) return `<div class="radio-row"><label><input type="radio" name="pay_method" value="bank" checked> 무통장 입금</label><label><input type="radio" name="pay_method" value="card"${toss.enabled() ? '' : ' disabled'}> 신용·체크카드${toss.enabled() ? (toss.isTest() ? ' (테스트 모드)' : '') : ' (준비 중)'}</label></div>`;
@@ -178,9 +190,12 @@ router.get('/checkout', (req, res) => {
     <input type="hidden" name="src" id="coSrc" value="">
     ${!require('../lib/seedpay').keySet() && toss.enabled() ? `<div id="tossBox" hidden data-client-key="${attr(toss.clientKey())}" data-customer-key="${attr(c.me ? 'mk-member-' + require('crypto').createHash('sha256').update(String(c.me.id) + (process.env.JWT_SECRET || '')).digest('hex').slice(0, 24) : 'ANONYMOUS')}" data-card-max="${toss.cardMax()}"><div id="payment-method"></div><div id="agreement"></div><p class="note">카드 결제는 1회 ${fmtNum(toss.cardMax())}원까지 가능합니다.</p></div>` : ''}
     <p class="note" id="bankNote"${(() => { const sd = require('../lib/seedpay'); return sd.keySet() && (sd.enabled() || req.query.pg === 'test') && req.query.pay !== 'bank' ? ' hidden' : ''; })()}>${esc(settings.cfg('bank_info') || '입금 계좌는 주문 완료 후 안내드립니다.')}</p>
-    <label class="agree"><input type="checkbox" name="agree" required> 주문 내용을 확인했으며 <a href="/terms" target="_blank">이용약관</a>, <a href="/privacy" target="_blank">개인정보 수집·이용</a>, <a href="/policy" target="_blank">교환·환불 안내</a>에 동의합니다.</label>
+    </div>
+    <div class="co-final">
+    <label class="agree co-agree"><input type="checkbox" name="agree" required> <span>주문 내용을 확인했으며 <a href="/terms" target="_blank">이용약관</a>, <a href="/privacy" target="_blank">개인정보 수집·이용</a>, <a href="/policy" target="_blank">교환·환불 안내</a>에 동의합니다. <b class="req">(필수)</b></span></label>
     <button class="btn btn-gold block lg" type="submit" id="coPay">결제하기</button>
     <p class="form-msg" aria-live="polite"></p>
+    </div>
   </form>
   <aside class="cart-sum">
     <h2>결제 금액</h2>
@@ -281,23 +296,51 @@ router.get('/order-lookup', (req, res) => {
 });
 
 // ── 회원 ──
-const authForm = (mode, next) => `
-<section class="page-head"><div class="wrap"><h1>${mode === 'login' ? '로그인' : '회원가입'}</h1></div></section>
-<section class="section"><div class="wrap narrow">
-  <form class="inq-form" id="${mode}Form">
+const authForm = (mode, next) => {
+  const pr = Number(settings.cfg('point_rate_pct')) || 0;
+  if (mode === 'login') return `
+<section class="auth-wrap"><div class="auth-card">
+  <a class="auth-logo" href="/"><img src="/img/logo-dark.png" alt="문강금은"></a>
+  <h1>로그인</h1><p class="auth-sub">주문·배송 조회와 적립금을 확인하세요.</p>
+  <form class="auth-form" id="loginForm">
     <input type="hidden" name="next" value="${attr(next || '/')}">
-    <label>이메일 <input name="email" type="email" required maxlength="80" autocomplete="username"></label>
-    <label>비밀번호 <input name="pw" type="password" required minlength="8" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" placeholder="8자 이상"></label>
-    ${mode === 'signup' ? `<div class="row"><label>이름 <input name="name" required maxlength="40"></label><label>연락처 <input name="phone" maxlength="20" inputmode="tel" placeholder="010-0000-0000"></label></div>
-    <div class="row"><label>우편번호 <input name="zipcode" maxlength="10"></label><label>주소 <input name="addr1" maxlength="120"></label></div>
-    <label>상세 주소 <input name="addr2" maxlength="120"></label>
-    <label class="agree"><input type="checkbox" name="agree" required> <a href="/privacy" target="_blank">개인정보 수집·이용</a>에 동의합니다.</label>
-    <label class="agree"><input type="checkbox" name="marketing"> 할인·신상품 소식을 받겠습니다. (선택)</label>` : ''}
-    <button class="btn btn-gold block lg" type="submit">${mode === 'login' ? '로그인' : '가입하기'}</button>
+    <label>이메일 <input name="email" type="email" required maxlength="80" autocomplete="username" placeholder="name@example.com"></label>
+    <label>비밀번호 <span class="pw-box"><input name="pw" type="password" required minlength="8" autocomplete="current-password"><button type="button" class="pw-eye" data-pw-eye aria-label="비밀번호 보기">보기</button></span></label>
+    <button class="btn btn-gold block lg" type="submit">로그인</button>
     <p class="form-msg" aria-live="polite"></p>
-    <p class="center note">${mode === 'login' ? '처음이신가요? <a href="/signup">회원가입</a>' : '이미 회원이신가요? <a href="/login">로그인</a>'}</p>
   </form>
+  <div class="auth-foot"><span>처음이신가요?</span><a class="btn btn-ghost block" href="/signup${next ? '?next=' + encodeURIComponent(next) : ''}">회원가입</a><a class="auth-link" href="/order-lookup">비회원 주문 조회</a></div>
 </div></section>`;
+  return `
+<section class="auth-wrap"><div class="auth-card wide">
+  <a class="auth-logo" href="/"><img src="/img/logo-dark.png" alt="문강금은"></a>
+  <h1>회원가입</h1><p class="auth-sub">1분이면 끝납니다.</p>
+  <ul class="auth-perks"><li><b>${pr ? `구매 금액의 ${pr}%` : '구매 적립금'}</b><span>적립금으로 적립</span></li><li><b>주문·배송 조회</b><span>마이페이지에서 한눈에</span></li><li><b>빠른 주문</b><span>배송지를 기억해 둡니다</span></li></ul>
+  <form class="auth-form" id="signupForm">
+    <input type="hidden" name="next" value="${attr(next || '/')}">
+    <fieldset><legend>로그인 정보</legend>
+    <label>이메일 <input name="email" type="email" required maxlength="80" autocomplete="username" placeholder="name@example.com"></label>
+    <div class="row"><label>비밀번호 <span class="pw-box"><input name="pw" type="password" required minlength="8" autocomplete="new-password" placeholder="8자 이상"><button type="button" class="pw-eye" data-pw-eye aria-label="비밀번호 보기">보기</button></span></label>
+    <label>비밀번호 확인 <input name="pw2" type="password" required minlength="8" autocomplete="new-password" placeholder="한 번 더 입력"></label></div>
+    <p class="pw-hint" id="pwHint" aria-live="polite"></p></fieldset>
+    <fieldset><legend>기본 정보</legend>
+    <div class="row"><label>이름 <input name="name" required maxlength="40" autocomplete="name"></label><label>휴대폰 번호 <input name="phone" maxlength="13" inputmode="tel" autocomplete="tel" data-phone placeholder="010-0000-0000"></label></div></fieldset>
+    <details class="auth-addr"><summary>기본 배송지 <span class="opt">선택 · 주문할 때 자동으로 채워집니다</span></summary>
+    <div class="zip-row"><input name="zipcode" maxlength="10" inputmode="numeric" autocomplete="postal-code" placeholder="우편번호" aria-label="우편번호"><button type="button" class="btn btn-ghost" data-find-addr>주소 찾기</button></div>
+    <input name="addr1" maxlength="120" autocomplete="address-line1" placeholder="도로명 주소" aria-label="주소">
+    <input name="addr2" maxlength="120" autocomplete="address-line2" placeholder="상세 주소(동·호수)" aria-label="상세 주소">
+    <div class="addr-layer" hidden><div class="addr-layer-head"><b>주소 찾기</b><button type="button" data-addr-close aria-label="닫기">×</button></div><div class="addr-layer-body"></div></div></details>
+    <div class="agree-box">
+      <label class="agree all"><input type="checkbox" data-agree-all> <b>모두 동의합니다</b></label>
+      <label class="agree"><input type="checkbox" name="agree" required data-agree> <span><a href="/terms" target="_blank">이용약관</a>·<a href="/privacy" target="_blank">개인정보 수집·이용</a>에 동의합니다 <b class="req">(필수)</b></span></label>
+      <label class="agree"><input type="checkbox" name="marketing" data-agree> <span>할인·신상품 소식을 받겠습니다 <span class="opt">(선택)</span></span></label>
+    </div>
+    <button class="btn btn-gold block lg" type="submit">가입하기</button>
+    <p class="form-msg" aria-live="polite"></p>
+  </form>
+  <div class="auth-foot"><span>이미 회원이신가요?</span><a class="auth-link" href="/login${next ? '?next=' + encodeURIComponent(next) : ''}">로그인</a></div>
+</div></section>`;
+};
 
 router.get('/login', (req, res) => {
   const c = ctx(req, res); if (c.me) return res.redirect('/mypage');
