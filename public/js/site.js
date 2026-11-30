@@ -83,7 +83,7 @@
   // 문의 폼 AJAX
   $$('form[data-ajax]').forEach(form => form.addEventListener('submit', async (e) => {
     e.preventDefault(); const msg = $('.form-msg', form); const btn = $('button[type=submit]', form);
-    const data = Object.fromEntries(new FormData(form).entries()); if (!data.agree) { msg.className = 'form-msg err'; msg.textContent = '개인정보 수집·이용에 동의해 주세요.'; return; }
+    const data = Object.fromEntries(new FormData(form).entries()); try { if (/\/api\/inquiry$/.test(form.action)) data.src = localStorage.getItem('mk_src') || ''; } catch (x) { /* 유입 경로 없음 */ } if (!data.agree) { msg.className = 'form-msg err'; msg.textContent = '개인정보 수집·이용에 동의해 주세요.'; return; }
     btn.disabled = true; msg.className = 'form-msg'; msg.textContent = '접수 중…';
     try { const r = await fetch(form.action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || '오류'); msg.className = 'form-msg ok'; msg.textContent = j.message || '접수되었습니다.'; form.reset(); if (window.gtag) gtag('event', 'generate_lead', { kind: data.kind }); } catch (err) { msg.className = 'form-msg err'; msg.textContent = err.message; } finally { btn.disabled = false; }
   }));

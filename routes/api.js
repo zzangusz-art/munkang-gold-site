@@ -49,6 +49,7 @@ router.post('/inquiry', inqLimit, (req, res) => {
   const ts = now();
   const info = db.prepare('INSERT INTO inquiries (kind,category,name,phone,email,item,weight,message,agree,ip,ua,referrer,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,1,?,?,?,?,?)')
     .run(kind, String(b.category || '').slice(0, 30), name, phone, String(b.email || '').slice(0, 80), String(b.item || '').slice(0, 120), String(b.weight || '').slice(0, 40), String(b.message || '').slice(0, 1500), (req.headers['x-forwarded-for'] || req.ip || '').toString().split(',')[0].slice(0, 45), String(req.headers['user-agent'] || '').slice(0, 200), String(req.headers.referer || '').slice(0, 200), ts, ts);
+  if (b.src) { try { const src = require('../lib/order-source').orderSource(typeof b.src === 'string' ? JSON.parse(b.src) : b.src, req.headers['user-agent']); if (src) db.prepare('UPDATE inquiries SET src_json=? WHERE id=?').run(JSON.stringify(src), info.lastInsertRowid); } catch (_) { /* 유입 경로는 없어도 됨 */ } }
   res.json({ ok: true, id: info.lastInsertRowid, message: '접수되었습니다. 영업시간 내 담당자가 바로 연락드립니다. 급하시면 ' + settings.cfg('phone') + '로 전화 주세요.' });
 });
 

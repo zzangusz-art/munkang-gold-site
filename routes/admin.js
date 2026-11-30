@@ -149,7 +149,7 @@ router.delete('/automation/topics/:id', (req, res) => { db.prepare('DELETE FROM 
 router.get('/automation/inblog-test', async (req, res) => { try { res.json({ ok: true, blog: await inblog.me() }); } catch (e) { res.status(400).json({ error: e.message }); } });
 
 // ── 문의 ──
-router.get('/inquiries', (req, res) => res.json(db.prepare('SELECT * FROM inquiries ORDER BY id DESC LIMIT 500').all()));
+router.get('/inquiries', (req, res) => { const OS = require('../lib/order-source'); res.json(db.prepare('SELECT * FROM inquiries ORDER BY id DESC LIMIT 500').all().map((r) => { const sx = OS.parse(r.src_json); return { ...r, src: sx, src_group: sx ? sx.last.group : '기록 없음', src_text: sx ? OS.srcText(sx.last) : '' }; })); });
 router.post('/inquiries/:id', (req, res) => { db.prepare('UPDATE inquiries SET status=?, memo=?, updated_at=? WHERE id=?').run(req.body?.status || 'new', req.body?.memo || '', now(), req.params.id); res.json({ ok: true }); });
 router.delete('/inquiries/:id', (req, res) => { db.prepare('DELETE FROM inquiries WHERE id=?').run(req.params.id); res.json({ ok: true }); });
 

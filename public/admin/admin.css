@@ -206,3 +206,8 @@ pre{background:var(--soft);padding:10px;border-radius:8px;overflow:auto;font-siz
   .modal-box{padding:20px 16px}
 }
 details.mini{margin-top:12px;font-size:13px}details.mini summary{cursor:pointer;color:var(--sub);font-weight:600}
+
+/* 예약·문의 유입 요약 */
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line,#e5e7eb);border-radius:999px;font-size:13px;background:var(--soft,#f8fafc)}
+.chip b{font-weight:700}

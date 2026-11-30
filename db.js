@@ -172,6 +172,7 @@ for (const c of ['ready_at', 'shipped_at', 'done_at', 'canceled_at']) addColumn(
 addColumn('orders', 'admin_memo', 'TEXT');
 addColumn('orders', 'pg_info', 'TEXT');    // 씨드페이먼츠 거래(tid·승인번호·카드사·실패 사유·취소) JSON(2026-11-28)
 addColumn('orders', 'src_json', 'TEXT');   // 결제로 이어진 유입 경로 JSON
+addColumn('inquiries', 'src_json', 'TEXT');   // 예약·문의로 이어진 유입 경로 JSON(2026-11-30)
 // 방문 세부 집계(방문자·기기·유입 묶음·AI 답변·직접 방문 세부·첫 페이지·검색어) — 날짜별 숫자만, 개인정보 없음(2026-11-28)
 db.exec('CREATE TABLE IF NOT EXISTS traffic_dim (date TEXT NOT NULL, dim TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(date, dim, key))');
 db.exec(`CREATE TABLE IF NOT EXISTS order_logs (
