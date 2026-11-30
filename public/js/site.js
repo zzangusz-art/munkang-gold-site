@@ -568,7 +568,7 @@
 
   // 주소 찾기(카카오 우편번호 서비스) — 불러오지 못하면 직접 입력
   var pcLoad = null;
-  var loadPc = function () { if (window.daum && window.daum.Postcode) return Promise.resolve(); if (pcLoad) return pcLoad; pcLoad = new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'; sc.onload = ok; sc.onerror = function () { pcLoad = null; no(); }; document.head.appendChild(sc); }); return pcLoad; };
+  var loadPc = function () { if (window.daum && window.daum.Postcode) return Promise.resolve(); if (pcLoad) return pcLoad; pcLoad = new Promise(function (ok, no) { var sc = document.createElement('script'); sc.src = 'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js'; sc.onload = ok; sc.onerror = function () { pcLoad = null; no(); }; document.head.appendChild(sc); }); return pcLoad; };
   $$('[data-find-addr]').forEach(function (btn) {
     var f = btn.closest('form'), layer = f.querySelector('.addr-layer'), body = layer && layer.querySelector('.addr-layer-body');
     var close = function () { if (layer) { layer.hidden = true; body.innerHTML = ''; } };

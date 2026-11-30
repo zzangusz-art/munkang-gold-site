@@ -32,12 +32,12 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.googletagmanager.com', 'https://*.googletagmanager.com', 'https://www.youtube.com', 'https://wcs.naver.net', 'https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://t1.daumcdn.net', 'https://t1.kakaocdn.net', 'https://*.daumcdn.net'],
+      scriptSrc: ["'self'", "'unsafe-inline'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.googletagmanager.com', 'https://*.googletagmanager.com', 'https://www.youtube.com', 'https://wcs.naver.net', 'https://js.tosspayments.com', 'https://*.tosspayments.com', 'https://t1.daumcdn.net', 'https://t1.kakaocdn.net', 'https://*.daumcdn.net', 'https://*.kakaocdn.net', 'https://static.cloudflareinsights.com'],
       styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
       fontSrc: ["'self'", 'https://cdn.jsdelivr.net', 'data:'],
       imgSrc: ["'self'", 'data:', 'https://*.daumcdn.net', 'https://*.kakaocdn.net', 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://*.tosspayments.com', 'https://*.toss.im', 'https://i.ytimg.com', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.googletagmanager.com', 'https://wcs.naver.com', 'https://wcs.naver.net', 'https://*.googleusercontent.com'],
       frameSrc: ["'self'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.googletagmanager.com', 'https://www.youtube.com', 'https://www.youtube-nocookie.com', 'https://www.google.com', 'https://maps.google.com', 'https://s.tradingview.com', 'https://www.tradingview-widget.com', 'https://*.tosspayments.com', 'https://toss.im', 'https://*.toss.im', 'https://postcode.map.daum.net', 'https://*.daum.net', 'https://postcode.map.kakao.com', 'https://*.kakao.com'],
-      connectSrc: ["'self'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com', 'https://wcs.naver.net', 'https://wcs.naver.com', 'https://*.tosspayments.com', 'https://toss.im', 'https://*.toss.im'],
+      connectSrc: ["'self'", 'https://cloudflareinsights.com', 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr', 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com', 'https://wcs.naver.net', 'https://wcs.naver.com', 'https://*.tosspayments.com', 'https://toss.im', 'https://*.toss.im'],
       scriptSrcAttr: null,
       objectSrc: ["'none'"], baseUri: ["'self'"], formAction: ["'self'", 'https://pay.seedpayments.co.kr', 'https://devpay.seedpayments.co.kr'], upgradeInsecureRequests: null,
     },
