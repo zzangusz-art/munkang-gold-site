@@ -800,3 +800,4 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold-d);
 .auth-link{color:var(--gold-d);font-weight:700}
 @media (max-width:600px){.co2 .co-card{padding:16px}.co2 .row,.auth-form .row{grid-template-columns:1fr}.auth-card{padding:26px 18px 20px;border-radius:16px}.auth-perks{grid-template-columns:1fr;}.auth-perks li{grid-template-columns:auto 1fr;text-align:left;gap:8px;padding:10px 12px}.addr-layer-body{height:470px}}
 .co2 .co-items li:last-child{border-bottom:0;padding-bottom:0}.lb{display:block}
+.btn-easy.npay .pt-npay svg{width:15px;height:15px}.btn-easy .pt-ic{gap:4px}.btn-easy>span:last-child{font-size:16px}
