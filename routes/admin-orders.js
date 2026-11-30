@@ -234,7 +234,7 @@ router.get('/home-dash', (req, res) => {
       ready: g("SELECT COUNT(*) c FROM orders WHERE status='ready'").c,
       delayed: g(`SELECT COUNT(*) c FROM orders WHERE ${delayedSql()}`).c,
       qna: g("SELECT COUNT(*) c FROM qna WHERE answer IS NULL OR answer=''").c,
-      inquiries: g("SELECT COUNT(*) c FROM inquiries WHERE status='new'").c,
+      inquiries: g("SELECT COUNT(*) c FROM inquiries WHERE deleted_at IS NULL AND status='new'").c,
       quoteAge: require('../lib/content/generate').quotesAgeDays(),
     },
     series,

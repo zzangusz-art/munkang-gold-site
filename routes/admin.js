@@ -52,7 +52,7 @@ router.get('/dashboard', (req, res) => {
   const st = quotes.stats();
   res.json({
     today, week: wk, kickoff: report.kickoff(), range: report.weekRange(wk),
-    inquiries: { new: q("SELECT COUNT(*) c FROM inquiries WHERE status='new'").c, total: q('SELECT COUNT(*) c FROM inquiries').c, today: q('SELECT COUNT(*) c FROM inquiries WHERE created_at>=?', t0).c },
+    inquiries: { new: q("SELECT COUNT(*) c FROM inquiries WHERE deleted_at IS NULL AND status='new'").c, total: q('SELECT COUNT(*) c FROM inquiries WHERE deleted_at IS NULL').c, today: q('SELECT COUNT(*) c FROM inquiries WHERE deleted_at IS NULL AND created_at>=?', t0).c },
     posts: { published: q("SELECT COUNT(*) c FROM posts WHERE kind='blog' AND status='published'").c, drafts: q("SELECT COUNT(*) c FROM posts WHERE kind='blog' AND status='draft'").c, inblog: q("SELECT COUNT(*) c FROM posts WHERE inblog_status='published'").c, inblogErr: q("SELECT COUNT(*) c FROM posts WHERE inblog_status='error'").c, today: q("SELECT COUNT(*) c FROM posts WHERE kind='blog' AND created_at>=?", t0).c },
     products: { total: q('SELECT COUNT(*) c FROM products').c, withBody: q("SELECT COUNT(*) c FROM products WHERE body_html IS NOT NULL AND body_html<>''").c },
     quotes: { gold: st.gold, silver: st.silver, lastUpdated: st.lastUpdated, updatedText: st.updatedText, updates: q("SELECT COUNT(*) c FROM quote_updates WHERE source<>'seed'").c, spot: quotes.spot(), autoSpot: getSetting('auto_quote_from_spot', '0') === '1' },
@@ -184,9 +184,46 @@ router.delete('/automation/topics/:id', (req, res) => { db.prepare('DELETE FROM 
 router.get('/automation/inblog-test', async (req, res) => { try { res.json({ ok: true, blog: await inblog.me() }); } catch (e) { res.status(400).json({ error: e.message }); } });
 
 // ── 문의 ──
-router.get('/inquiries', (req, res) => { const OS = require('../lib/order-source'); res.json(db.prepare('SELECT * FROM inquiries ORDER BY id DESC LIMIT 500').all().map((r) => { const sx = OS.parse(r.src_json); return { ...r, src: sx, src_group: sx ? sx.last.group : '기록 없음', src_text: sx ? OS.srcText(sx.last) : '' }; })); });
+router.get('/inquiries', (req, res) => { const OS = require('../lib/order-source'); const trash = req.query.trash === '1'; res.json(db.prepare(`SELECT * FROM inquiries WHERE deleted_at IS ${trash ? 'NOT ' : ''}NULL ORDER BY id DESC LIMIT 500`).all().map((r) => { const sx = OS.parse(r.src_json); return { ...r, src: sx, src_group: sx ? sx.last.group : '기록 없음', src_text: sx ? OS.srcText(sx.last) : '' }; })); });
 router.post('/inquiries/:id', (req, res) => { db.prepare('UPDATE inquiries SET status=?, memo=?, updated_at=? WHERE id=?').run(req.body?.status || 'new', req.body?.memo || '', now(), req.params.id); res.json({ ok: true }); });
-router.delete('/inquiries/:id', (req, res) => { db.prepare('DELETE FROM inquiries WHERE id=?').run(req.params.id); res.json({ ok: true }); });
+// 삭제 = 휴지통으로 옮김(되살리기 가능). 완전 삭제는 휴지통에서 총괄 계정만
+const whoOf = (req) => String((req.admin && (req.admin.name || req.admin.login_id || req.admin.id)) || '관리자').slice(0, 40);
+router.delete('/inquiries/:id', (req, res) => { db.prepare('UPDATE inquiries SET deleted_at=?, deleted_by=? WHERE id=? AND deleted_at IS NULL').run(now(), whoOf(req), req.params.id); res.json({ ok: true }); });
+router.post('/inquiries/:id/restore', (req, res) => { db.prepare('UPDATE inquiries SET deleted_at=NULL, deleted_by=NULL, updated_at=? WHERE id=?').run(now(), req.params.id); res.json({ ok: true }); });
+router.post('/inquiries/:id/purge', (req, res) => { if (req.admin && req.admin.role === 'shop') return res.status(403).json({ error: '완전 삭제는 총괄 계정만 할 수 있습니다.' }); db.prepare('DELETE FROM inquiries WHERE id=? AND deleted_at IS NOT NULL').run(req.params.id); res.json({ ok: true }); });
+router.get('/backups', (req, res) => res.json(require('../lib/backup').list()));
+
+// 지워진 예약·문의 되살리기(총괄 전용, 2026-11-30) — SQLite 는 지운 줄을 바로 덮어쓰지 않으므로 DB 파일·WAL 의 문의 표 페이지에서 남은 글자와 시각을 찾아 보여 준다
+router.get('/recover/inquiries', (req, res) => {
+  if (req.admin && req.admin.role === 'shop') return res.status(403).json({ error: '총괄 계정만' });
+  const file = path.join(DATA_DIR, 'munkang.db');
+  const root = db.prepare("SELECT rootpage FROM sqlite_master WHERE type='table' AND name='inquiries'").get().rootpage;
+  const pages = new Set([root]);
+  try { for (const r of db.prepare("SELECT pageno FROM dbstat WHERE name='inquiries'").all()) pages.add(r.pageno); } catch (_) { /* dbstat 없음 */ }
+  const fd = fs.openSync(file, 'r'); const head = Buffer.alloc(100); fs.readSync(fd, head, 0, 100, 0);
+  let ps = head.readUInt16BE(16); if (ps === 1) ps = 65536;
+  const bufs = [];
+  for (const pg of pages) { const b = Buffer.alloc(ps); fs.readSync(fd, b, 0, ps, (pg - 1) * ps); bufs.push({ src: 'db:' + pg, b }); }
+  // 첫 페이지가 아닌 빈 페이지(free list)에도 남아 있을 수 있어 파일 전체에서 문의 흔적(전화번호 꼴)을 찾는다
+  const total = Math.floor(fs.fstatSync(fd).size / ps);
+  for (let pg = 1; pg <= total; pg++) { if (pages.has(pg)) continue; const b = Buffer.alloc(ps); fs.readSync(fd, b, 0, ps, (pg - 1) * ps); const t = b.toString('latin1'); if (/01[016789][- ]?\d{3,4}[- ]?\d{4}/.test(t) && /(sell|buy|visit|consult)/.test(t) && !/CREATE TABLE/.test(t)) bufs.push({ src: 'db:' + pg + '(free?)', b }); }
+  fs.closeSync(fd);
+  try { const w = fs.readFileSync(file + '-wal'); for (let off = 32; off + 24 + ps <= w.length; off += 24 + ps) { const pg = w.readUInt32BE(off); const b = w.subarray(off + 24, off + 24 + ps); if (pages.has(pg) || /01[016789][- ]?\d{3,4}[- ]?\d{4}/.test(b.toString('latin1'))) bufs.push({ src: 'wal:' + pg + '@' + off, b: Buffer.from(b) }); } } catch (_) { /* WAL 없음 */ }
+  const out = bufs.map(({ src, b }) => {
+    const strings = (b.toString('utf8').match(/[\p{L}\p{N}\p{P}\p{Zs}+@.\-:/]{2,}/gu) || []).filter((s) => s.trim().length >= 2).slice(0, 200);
+    const ints = []; for (let i = 0; i + 4 <= b.length; i++) { const v = b.readUInt32BE(i); if (v > 1788000000 && v < 1797000000) ints.push({ off: i, v, kst: new Date((v + 9 * 3600) * 1000).toISOString().slice(0, 16) }); }
+    return { src, strings, ints: ints.slice(0, 40) };
+  });
+  res.json({ pageSize: ps, root, live: db.prepare('SELECT COUNT(*) c FROM inquiries').get().c, seq: (db.prepare("SELECT seq FROM sqlite_sequence WHERE name='inquiries'").get() || {}).seq, pages: out });
+});
+router.post('/recover/inquiries', (req, res) => {
+  if (req.admin && req.admin.role === 'shop') return res.status(403).json({ error: '총괄 계정만' });
+  const b = req.body || {}; if (!b.name || !b.phone || !b.created_at) return res.status(400).json({ error: 'name·phone·created_at 필요' });
+  const ts = Number(b.created_at);
+  const info = db.prepare('INSERT INTO inquiries (kind,category,name,phone,email,item,weight,message,agree,status,memo,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,1,?,?,?,?)')
+    .run(['sell', 'buy', 'visit', 'consult'].includes(b.kind) ? b.kind : 'consult', b.category || '', String(b.name).slice(0, 40), String(b.phone).slice(0, 25), b.email || '', b.item || '', b.weight || '', String(b.message || '').slice(0, 1500), b.status || 'new', b.memo || '되살림(2026-11-30)', ts, now());
+  res.json({ ok: true, id: info.lastInsertRowid });
+});
 
 // ── 후기·유튜브 ──
 router.get('/reviews', (req, res) => res.json(db.prepare('SELECT * FROM reviews ORDER BY id DESC').all()));

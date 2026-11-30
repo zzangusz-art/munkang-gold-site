@@ -107,7 +107,7 @@ router.get('/shop-dash', (req, res) => {
       recent: db.prepare('SELECT name,email,created_at,points FROM members ORDER BY id DESC LIMIT 6').all(),
     },
     qna: { open: g("SELECT COUNT(*) c FROM qna WHERE answer IS NULL OR answer=''").c },
-    inquiries: { new: g("SELECT COUNT(*) c FROM inquiries WHERE status='new'").c, today: g('SELECT COUNT(*) c FROM inquiries WHERE created_at>=?', t0).c },
+    inquiries: { new: g("SELECT COUNT(*) c FROM inquiries WHERE deleted_at IS NULL AND status='new'").c, today: g('SELECT COUNT(*) c FROM inquiries WHERE deleted_at IS NULL AND created_at>=?', t0).c },
     traffic: traffic.summary(7),
   });
 });
