@@ -71,7 +71,7 @@ router.get('/products/:slug', (req, res, next) => {
       <button type="button" class="pd-like${liked ? ' on' : ''}" id="pdLike" aria-label="찜하기">♥</button>
       <button type="button" class="btn btn-ghost lg" id="pdCart">장바구니</button>
       <button type="button" class="btn btn-gold lg" id="pdBuy">구매하기</button>
-      ${require('../lib/seedpay').enabled() ? '<div class="pd-easy"><button type="button" class="btn-easy npay" data-easy="npay" aria-label="네이버페이로 구매">${PAY_ICON.npay}<span>구매</span></button><button type="button" class="btn-easy kakaopay" data-easy="kakaopay" aria-label="카카오페이로 구매">${PAY_ICON.kakaopay}<span>구매</span></button></div>' : ''}
+      ${require('../lib/seedpay').enabled() ? `<div class="pd-easy"><button type="button" class="btn-easy npay" data-easy="npay" aria-label="네이버페이로 구매">${PAY_ICON.npay}<span>구매</span></button><button type="button" class="btn-easy kakaopay" data-easy="kakaopay" aria-label="카카오페이로 구매">${PAY_ICON.kakaopay}<span>구매</span></button></div>` : ''}
     </div>
     <p class="form-msg" id="pdMsg" aria-live="polite"></p>
   </div>
