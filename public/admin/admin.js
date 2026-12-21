@@ -637,7 +637,7 @@ ${d.rows.map(m => `<tr>
   <form id="shopForm" class="form">
     <label>판매 모드 <select name="shop_mode"><option value="jewelry"${s.shop_mode === 'jewelry' ? ' selected' : ''}>14K·18K 주얼리몰 (순금·골드바·실버바·기념품 숨김)</option><option value="gold"${s.shop_mode !== 'jewelry' ? ' selected' : ''}>금 시세 온라인몰 전체</option></select></label>
     <p class="small muted">상품·배너는 지워지지 않습니다. 모드를 바꾸면 홈페이지 메뉴·배너·진열·시세 영역이 바로 바뀝니다.</p>
-    <div class="form-row"><span class="small">판매하지 않을 분류 (금 시세 온라인몰 모드에서 숨김)</span>
+    <div class="form-row"><span class="small">판매하지 않을 분류 (금 시세 온라인몰 모드에서 숨김) — 체크한 분류는 메뉴·상품 목록·검색·메인 진열에서 빠지고, 상품 페이지는 목록으로 넘어갑니다. 주얼리만 남기면 메뉴가 반지·목걸이·팔찌 같은 종류별로 바뀝니다. 저장 후 바로 적용됩니다.</span>
       <div class="chk-row">${Object.entries(CAT).map(([k, v]) => `<label class="check"><input type="checkbox" class="hidecat" value="${k}" ${String(s.hidden_categories || '').split(',').includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div>
       <input type="hidden" name="hidden_categories" value="${esc(s.hidden_categories || '')}"></div>
     <div class="row3">

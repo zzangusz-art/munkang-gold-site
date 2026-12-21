@@ -73,7 +73,7 @@
   // 제품 목록 필터·정렬
   const pg = $('#pGrid'); if (pg) {
     const f = $('#pFilter'); const s = $('#pSort'); const cards = $$('.pcard', pg);
-    const apply = () => { const q = (f.value || '').trim().toLowerCase(); cards.forEach(c => c.style.display = !q || c.dataset.name.toLowerCase().includes(q) ? '' : 'none'); const mode = s.value; const sorted = cards.slice().sort((a, b) => mode === 'price-asc' ? a.dataset.price - b.dataset.price : mode === 'price-desc' ? b.dataset.price - a.dataset.price : mode === 'weight' ? a.dataset.weight - b.dataset.weight : 0); if (mode !== 'featured') sorted.forEach(c => pg.appendChild(c)); };
+    const apply = () => { const q = (f.value || '').trim().toLowerCase(); cards.forEach(c => c.style.display = !q || c.dataset.name.toLowerCase().includes(q) ? '' : 'none'); const mode = s.value; const sorted = mode === 'featured' ? cards.slice() : cards.slice().sort((a, b) => mode === 'price-asc' ? a.dataset.price - b.dataset.price : mode === 'price-desc' ? b.dataset.price - a.dataset.price : mode === 'weight' ? a.dataset.weight - b.dataset.weight : 0); sorted.forEach(c => pg.appendChild(c)); };
     f.addEventListener('input', apply); s.addEventListener('change', apply);
   }
 

@@ -42,13 +42,16 @@ function pickProducts(tab, limit = 8) {
   if (tab === 'best') rows = db.prepare(`${base} AND (featured=1 OR section_tag='best') ORDER BY sort, id LIMIT ?`).all(n);
   else if (tab === 'new') rows = db.prepare(`${base} ORDER BY created_at DESC, id DESC LIMIT ?`).all(n);
   else if (tab === 'gift') rows = db.prepare(`${base} AND (category IN ('gift','baby') OR section_tag='gift') ORDER BY sort, id LIMIT ?`).all(n);
-  else if (tab === 'diamond') rows = db.prepare(`${base} AND (section_tag='diamond' OR name LIKE '%다이아%' OR name LIKE '%모이사%' OR stone_json IS NOT NULL) ORDER BY sort, id LIMIT ?`).all(n);
+  else if (tab === 'diamond') rows = db.prepare(`${base} AND (section_tag='diamond' OR name LIKE '%다이아%' OR name LIKE '%모이사%' OR (stone_json IS NOT NULL AND stone_json NOT IN ('','[]'))) ORDER BY sort, id LIMIT ?`).all(n);
   else rows = db.prepare(`${base} ORDER BY sort, id LIMIT ?`).all(n);
   return rows.filter(quotes.sellable).slice(0, limit);
 }
 const tagged = (tag, limit) => db.prepare("SELECT * FROM products WHERE status='published' AND section_tag=? ORDER BY sort, id LIMIT ?").all(tag, limit * 4).filter(quotes.sellable).slice(0, limit);
 const bannerRows = (slot) => db.prepare('SELECT * FROM banners WHERE slot=? AND active=1 ORDER BY sort, id').all(slot);
 const br = (s) => esc(String(s || '')).split('/').map((x) => x.trim()).filter(Boolean).join('<br>');
+
+// BEST/PICKS 탭 — 주얼리만 팔면 종류 위주, 그 밖에는 보이는 분류가 있는 탭만(GIFT = 돌선물·기념품, DIAMOND = 주얼리)
+const pickTabs = () => (mode.jewelryOnly() ? PICK_TABS_J : PICK_TABS.filter(([k]) => (k !== 'gift' || mode.isVisibleCat('gift') || mode.isVisibleCat('baby')) && (k !== 'diamond' || mode.isVisibleCat('jewelry'))));
 
 router.get('/', (req, res) => {
   const s = settings.all(); const st = quotes.stats(); const sp = quotes.spot();
@@ -69,10 +72,11 @@ router.get('/', (req, res) => {
   const collectionItems = tagged('collection', 4).length ? tagged('collection', 4) : pickProducts('best', 4);
   const weekly = tagged('weekly', 4);
   const news = pickProducts('new', 8);
-  const kwDefault = mode.restricted() ? '볼반지,뺑돌이,체인 목걸이,테니스 팔찌,다이아' : '콩알금,돌선물,골드바,순금반지,다이아';
+  const kwDefault = mode.jewelryOnly() ? '볼반지,뺑돌이,체인 목걸이,테니스 팔찌,다이아' : '콩알금,골드바,실버바,돌선물,순금반지,행운의 열쇠,다이아';
   const kwSetting = String(s.popular_keywords || '');
-  // 주얼리몰인데 키워드가 예전 금 상품 기본값이면 주얼리 키워드로 대체
-  const keywords = String(mode.restricted() && (!kwSetting || /골드바|돌선물|콩알금|실버바/.test(kwSetting)) ? kwDefault : (kwSetting || kwDefault)).split(',').map((k) => k.trim()).filter(Boolean).slice(0, 8);
+  // 숨긴 분류와 관련된 키워드는 빼고, 남는 게 없으면 기본 키워드(역시 숨김 반영)
+  const kwSplit = (t) => String(t || '').split(',').map((k) => k.trim()).filter(Boolean).filter(mode.kwAllowed);
+  const keywords = (kwSplit(kwSetting).length ? kwSplit(kwSetting) : kwSplit(kwDefault)).slice(0, 8);
   const kwProducts = Object.fromEntries(keywords.map((k) => [k, db.prepare("SELECT * FROM products WHERE status='published' AND (name LIKE ? OR summary LIKE ?) ORDER BY sort, id LIMIT 4").all(`%${k}%`, `%${k}%`).filter(quotes.sellable)]));
 
   const byCode = Object.fromEntries(st.rows.map((r) => [r.code, r]));
@@ -81,6 +85,7 @@ router.get('/', (req, res) => {
   const intl = [['GOLD', 'XAU', sp.xau, 'OANDA:XAUUSD'], ['SILVER', 'XAG', sp.xag, 'OANDA:XAGUSD'], ['PLATINUM', 'XPT', sp.xpt, 'OANDA:XPTUSD']];
 
   const body = `
+<h1 class="sr">문강금은 · 종로3가 금거래소·금은방 ${esc(mode.jewelryOnly() || J ? '14K·18K 주얼리 온라인몰' : mode.shopLabel() + ' 온라인몰과 오늘의 금시세')}</h1>
 <section class="mainbanner" id="mainBanner" aria-label="제품군 배너">
   <div class="mb-track">${banners.map((b, i) => `
     <article class="mb-slide${i === 0 ? ' on' : ''} mb-${attr(b.theme || 'dark')}" data-i="${i}">
@@ -133,9 +138,9 @@ ${J ? '' : `<section class="section intl-sec">
 
 `}
 <section class="section quick-sec"><div class="wrap">
-  <div class="quick-menu${mode.restricted() ? ' qm5' : ''}">${mode.restricted()
+  <div class="quick-menu${mode.jewelryOnly() ? ' qm5' : ''}">${mode.jewelryOnly()
     ? QUICK_J.map(([t, label, ic]) => `<a class="qm" href="/products?category=jewelry&t=${t}"><span class="qm-ic">${QM_ICON[ic] || ''}</span><b>${label}</b></a>`).join('')
-    : QUICK.filter(([k]) => !mode.isHiddenCat(k)).map(([k, label, ic]) => `<a class="qm" href="/products?category=${k}"><span class="qm-ic">${QM_ICON[ic] || ''}</span><b>${label}</b></a>`).join('')}</div>
+    : QUICK.filter(([k]) => mode.isVisibleCat(k)).map(([k, label, ic]) => `<a class="qm" href="/products?category=${k}"><span class="qm-ic">${QM_ICON[ic] || ''}</span><b>${label}</b></a>`).join('')}</div>
 </div></section>
 
 ${collection ? `<section class="section collection-sec"><div class="wrap">
@@ -146,8 +151,8 @@ ${collection ? `<section class="section collection-sec"><div class="wrap">
 
 <section class="section picks-sec"><div class="wrap">
   <div class="sec-head center"><h2>BEST / PICKS</h2></div>
-  <div class="pick-tabs" role="tablist">${(J ? PICK_TABS_J : PICK_TABS.filter(([k]) => k !== 'gift' || !(mode.isHiddenCat('gift') && mode.isHiddenCat('baby')))).map(([k, v], i) => `<button type="button" class="pick-tab${i === 0 ? ' on' : ''}" data-pick="${k}" role="tab" aria-selected="${i === 0}">${v}</button>`).join('')}</div>
-  ${(J ? PICK_TABS_J : PICK_TABS.filter(([k]) => k !== 'gift' || !(mode.isHiddenCat('gift') && mode.isHiddenCat('baby')))).map(([k], i) => `<div class="pgrid pick-pane${i === 0 ? ' on' : ''}" data-pane="${k}">${pickProducts(k, 8).map(productCard).join('') || '<p class="note">준비 중입니다.</p>'}</div>`).join('')}
+  <div class="pick-tabs" role="tablist">${pickTabs().map(([k, v], i) => `<button type="button" class="pick-tab${i === 0 ? ' on' : ''}" data-pick="${k}" role="tab" aria-selected="${i === 0}">${v}</button>`).join('')}</div>
+  ${pickTabs().map(([k], i) => `<div class="pgrid pick-pane${i === 0 ? ' on' : ''}" data-pane="${k}">${pickProducts(k, 8).map(productCard).join('') || '<p class="note">준비 중입니다.</p>'}</div>`).join('')}
 </div></section>
 
 <section class="section new-sec"><div class="wrap">
@@ -194,8 +199,8 @@ ${keywords.length ? `<section class="section kw-sec2"><div class="wrap">
 </div></section>`;
 
   res.send(page({
-    title: J ? '문강금은 | 14K·18K 주얼리 — 반지·목걸이·팔찌·귀걸이·다이아 온라인몰' : mode.restricted() ? '문강금은 | 종로3가 금거래소·금은방 — 14K·18K 주얼리 온라인몰·오늘의 금시세' : `문강금은 | 종로3가 금거래소·금은방 — 골드바·순금 주얼리·돌선물 온라인 구매`,
-    description: mode.restricted() && !J ? `종로3가 금거래소·금은방 문강금은. 오늘 순금 24K 매입가 ${st.gold ? fmtNum(st.gold.buy) + '원/돈' : ''}와 14K·18K·백금·은 시세를 매일 공개하고, 14K·18K 반지·목걸이·팔찌·귀걸이·다이아 주얼리를 온라인으로 판매합니다.` : J ? '종로3가 문강금은 14K·18K 주얼리 온라인몰. 반지·목걸이·팔찌·귀걸이와 모이사나이트·랩다이아 주얼리를 호수·길이 맞춤 제작으로 판매합니다. 매장 수령 가능.' : `종로3가 문강금은 공식 온라인몰. 골드바·실버바·순금 주얼리·돌선물·14K·18K 주얼리를 당일 시세 가격으로 구매하세요. 오늘 순금 24K 매입가 ${st.gold ? fmtNum(st.gold.buy) + '원/돈' : ''}, ${s.hours}.`,
+    title: J ? '문강금은 | 14K·18K 주얼리 — 반지·목걸이·팔찌·귀걸이·다이아 온라인몰' : mode.jewelryOnly() ? '문강금은 | 종로3가 금거래소·금은방 — 14K·18K 주얼리 온라인몰·오늘의 금시세' : `문강금은 | 종로3가 금거래소·금은방 — ${mode.visibleWords().slice(0, 4).join('·')} 온라인 구매`,
+    description: J ? '종로3가 문강금은 14K·18K 주얼리 온라인몰. 반지·목걸이·팔찌·귀걸이·다이아(모이사나이트·랩다이아)를 14K·18K로 주문 제작하고, 매장 수령·택배 배송을 지원합니다.' : `종로3가 금거래소·금은방 문강금은. 오늘 순금 24K 매입가 ${st.gold ? fmtNum(st.gold.buy) + '원/돈' : ''}와 18K·14K·은 시세를 매일 공개하고, ${mode.shopLabel()}을(를) 당일 시세로 온라인 판매합니다.`,
     path: '/', body, bodyClass: 'home shop',
     extraHead: banners[0] ? `<link rel="preload" as="image" href="${attr(banners[0].image)}" media="(min-width:901px)"><link rel="preload" as="image" href="${attr(banners[0].image_m || banners[0].image)}" media="(max-width:900px)">` : '',
     jsonld: [faqLd(faqs)],

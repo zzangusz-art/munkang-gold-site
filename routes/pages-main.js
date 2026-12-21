@@ -127,7 +127,7 @@ router.get('/products', (req, res) => {
   else if (cat === 'new') sql += '';
   else if (cat) { sql += ' AND category=?'; args.push(cat); } if (q) { sql += ' AND (name LIKE ? OR summary LIKE ?)'; args.push(`%${q}%`, `%${q}%`); }
   const tKey = ['ring', 'necklace', 'bracelet', 'earring', 'diamond'].includes(req.query.t) ? req.query.t : '';
-  sql += cat === 'new' ? ' ORDER BY created_at DESC, id DESC' : ' ORDER BY featured DESC, sort, id';
+  sql += cat === 'new' ? ' ORDER BY created_at DESC, id DESC' : ' ORDER BY sort, id';   // 관리자 「정렬」 순서 그대로(BEST를 앞으로 끌어올리지 않음)
   const rows = db.prepare(sql).all(...args).filter(quotes.sellable).filter((p) => md.matchType(p, tKey)); const st = quotes.stats(); const site = settings.siteUrl();
   // 탭 개수도 실제로 보이는 상품 기준(가격 숨김 기준 반영)
   const visible = db.prepare("SELECT * FROM products WHERE status='published'").all().filter(quotes.sellable);
@@ -136,17 +136,17 @@ router.get('/products', (req, res) => {
   counts.today = visible.filter((v) => v.ready_today).length;
   counts.best = visible.filter((v) => v.featured).length;
   const body = `
-<section class="page-head"><div class="wrap"><p class="eyebrow">제품</p><h1>${md.isJewelry() || (md.restricted() && !cat && !tKey) ? ((md.JEWELRY_CATS.find((c) => c.k === (tKey || cat)) || {}).label || '14K·18K 주얼리') : (cat ? tabLabel(cat) : '주얼리·골드바·실버바·순금 기념품')} <small>${rows.length}개</small></h1><p class="bluf">모든 제품 가격은 ${esc(st.updatedText)} 문강금은 고시 시세(순금 판매 ${st.gold && st.gold.sell ? fmtNum(st.gold.sell) + '원/돈' : ''})에 연동되어 자동 계산되며, 결제 시점 매장 고시가가 최종 적용됩니다. 실물 귀금속 구매 시 부가세 10%가 별도이며, 구매하신 제품은 되파실 때 당일 매입 시세로 다시 매입합니다.</p>
-<div class="tabs"><a class="tab${!cat && !tKey ? ' active' : ''}" href="/products">전체${md.restricted() ? ' ' + visible.length : ''}</a>${md.restricted()
+<section class="page-head"><div class="wrap"><p class="eyebrow">제품</p><h1>${md.isJewelry() || (md.jewelryOnly() && !cat && !tKey) ? ((md.JEWELRY_CATS.find((c) => c.k === (tKey || cat)) || {}).label || '14K·18K 주얼리') : (cat ? tabLabel(cat) : md.shopLabel())} <small>${rows.length}개</small></h1><p class="bluf">모든 제품 가격은 ${esc(st.updatedText)} 문강금은 고시 시세(순금 판매 ${st.gold && st.gold.sell ? fmtNum(st.gold.sell) + '원/돈' : ''})에 연동되어 자동 계산되며, 결제 시점 매장 고시가가 최종 적용됩니다. 실물 귀금속 구매 시 부가세 10%가 별도이며, 구매하신 제품은 되파실 때 당일 매입 시세로 다시 매입합니다.</p>
+<div class="tabs"><a class="tab${!cat && !tKey ? ' active' : ''}" href="/products">전체${md.restricted() ? ' ' + visible.length : ''}</a>${md.jewelryOnly()
   ? md.JEWELRY_CATS.map((c) => { const key = c.k; const n = key === 'best' ? counts.best : key === 'new' ? visible.length : visible.filter((p) => md.matchType(p, key)).length; const on = (tKey || cat) === key; return `<a class="tab${on ? ' active' : ''}" href="${c.href}">${c.label} ${n}</a>`; }).join('')
-  : Object.entries(TAB_LABEL).filter(([k]) => !md.isHiddenCat(k)).map(([k, v]) => `<a class="tab${cat === k ? ' active' : ''}" href="/products?category=${k}">${v} ${counts[k] || 0}</a>`).join('')}</div></div></section>
+  : Object.entries(TAB_LABEL).filter(([k]) => !md.isHiddenCat(k) && (counts[k] || cat === k)).map(([k, v]) => `<a class="tab${cat === k ? ' active' : ''}" href="/products?category=${k}">${v} ${counts[k] || 0}</a>`).join('')}</div></div></section>
 <section class="section"><div class="wrap">
-  <div class="market-controls"><input type="search" id="pFilter" placeholder="제품명 검색" aria-label="제품 검색" value="${attr(q)}"><select id="pSort" aria-label="정렬"><option value="featured">추천순</option><option value="price-asc">가격 낮은순</option><option value="price-desc">가격 높은순</option><option value="weight">중량순</option></select></div>
+  <div class="market-controls"><input type="search" id="pFilter" placeholder="제품명 검색" aria-label="제품 검색" value="${attr(q)}"><select id="pSort" aria-label="정렬"><option value="featured">기본순</option><option value="price-asc">가격 낮은순</option><option value="price-desc">가격 높은순</option><option value="weight">중량순</option></select></div>
   <div class="pgrid" id="pGrid">${rows.map(productCard).join('') || '<p class="note">등록된 제품이 없습니다.</p>'}</div>
 </div></section>
 <section class="section explain"><div class="wrap narrow"><h2>제품 가격은 어떻게 정해지나요?</h2><p><strong>가격 = (당일 판매 시세 원/g × 순중량) + 공임</strong>이며, 표시 가격은 부가세가 포함된 금액입니다. 페이지마다 적용 시세 기준시각을 표시하고, 시세가 바뀌면 가격도 자동으로 바뀝니다.</p><h2>되팔 때는 얼마를 받나요?</h2><p>되파는 시점의 문강금은 매입 시세(원/돈) × 순중량입니다.</p><h2>구매는 어떻게 하나요?</h2><p>매장 방문 시 당일 시세로 바로 구매·수령하실 수 있고, <a href="/apply?kind=buy">구매 예약</a>에 제품·수량을 남기시면 준비해 두었다가 방문 시 드립니다. 온라인 결제·배송은 준비 중입니다.</p></div></section>`;
   const KWT = { today: '오늘 출발 제품', best: '베스트 제품', goldbar: '종로 골드바 가격', silverbar: '종로 실버바 가격', women: '순금 여성 주얼리 가격', men: '순금 남성 주얼리 가격', baby: '종로 돌반지·순금 아기 선물 가격', gift: '순금 기념품·행운의 열쇠 가격', jewelry: '14K·18K 주얼리·다이아 가격' };
-  res.send(page({ title: `${cat ? KWT[cat] : '주얼리·골드바·실버바·순금 기념품 가격'} — 당일 시세 연동 ${rows.length}개 제품 | 종로3가 금은방`, description: `${cat ? tabLabel(cat) : '주얼리·골드바·실버바·돌반지·순금 기념품'} ${rows.length}개 제품 가격. ${st.updatedText} 시세 연동 자동 계산, 적용 기준시각 표기, 부가세 별도, 되팔 때 당일 매입. 종로3가 문강금은.`, path: '/products', body, breadcrumbs: [{ name: '제품', href: '/products' }, ...(cat ? [{ name: tabLabel(cat), href: `/products?category=${cat}` }] : [])], quoteBar: quoteBar(), jsonld: [{ '@context': 'https://schema.org', '@type': 'ItemList', name: cat ? tabLabel(cat) : '문강금은 제품', numberOfItems: rows.length, itemListElement: rows.slice(0, 50).map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: p.name, url: `${site}/products/${encodeURIComponent(p.slug)}` })) }] }));
+  res.send(page({ title: `${cat ? KWT[cat] : md.shopLabel() + ' 가격'} — 당일 시세 연동 ${rows.length}개 제품 | 종로3가 금은방`, description: `${cat ? tabLabel(cat) : md.shopLabel()} ${rows.length}개 제품 가격. ${st.updatedText} 시세 연동 자동 계산, 적용 기준시각 표기, 부가세 별도, 되팔 때 당일 매입. 종로3가 문강금은.`, path: '/products', body, breadcrumbs: [{ name: '제품', href: '/products' }, ...(cat ? [{ name: tabLabel(cat), href: `/products?category=${cat}` }] : [])], quoteBar: quoteBar(), jsonld: [{ '@context': 'https://schema.org', '@type': 'ItemList', name: cat ? tabLabel(cat) : '문강금은 제품', numberOfItems: rows.length, itemListElement: rows.slice(0, 50).map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: p.name, url: `${site}/products/${encodeURIComponent(p.slug)}` })) }] }));
 });
 
 module.exports = { router, chg, sparkline, faqHtml, postCard, quoteBar, productCard, FAQ };

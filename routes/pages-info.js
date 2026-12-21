@@ -163,7 +163,7 @@ const KW = {
 router.get('/search/:kw', (req, res, next) => {
   const kw = decodeURIComponent(req.params.kw).replace(/\s+/g, ''); const k = KW[kw]; if (!k) return next();
   const s = settings.all(); const st = quotes.stats(); const g = st.gold;
-  const prods = k.cat ? db.prepare("SELECT * FROM products WHERE status='published' AND category=? ORDER BY featured DESC, sort LIMIT 4").all(k.cat).filter(quotes.sellable) : [];
+  const prods = k.cat ? db.prepare("SELECT * FROM products WHERE status='published' AND category=? ORDER BY sort, id LIMIT 4").all(k.cat).filter(quotes.sellable) : [];
   const { productCard } = require('./pages-main');
   const faqs = [FAQ[0], FAQ[2], FAQ[7]];
   const body = `<section class="page-head"><div class="wrap"><p class="eyebrow">${esc(kw)}</p><h1>${esc(k.h)}</h1><p class="bluf">${esc(k.a)} 오늘 순금 매입가 ${g ? fmtNum(g.buy) + '원/돈(' + fmtNum(g.buyG) + '원/g)' : '시세표 참조'}, ${esc(st.updatedText)} 갱신.</p></div></section>
