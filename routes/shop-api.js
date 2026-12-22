@@ -52,6 +52,7 @@ router.post('/checkout', (req, res) => {
     if (!String(b.buyer_name || '').trim() || !String(b.buyer_phone || '').trim()) return fail(res, '주문자 이름과 연락처를 입력해 주세요.');
     if (b.receive_method !== 'pickup' && !String(b.addr1 || '').trim()) return fail(res, '배송 주소를 입력해 주세요.');
     const seed = require('../lib/seedpay');
+    if (['card', 'kakaopay', 'npay'].includes(b.pay_method) && cart.list(req, res).some((r) => require('../lib/mode').isBankOnly(r.product))) return fail(res, require('../lib/mode').BANK_ONLY_MSG);
     if (seed.isPgMethod(b.pay_method) && seed.keySet()) {
       if (!seed.enabled() && !b.pg_test) return fail(res, '지금은 카드·간편결제를 쓸 수 없습니다. 무통장 입금을 선택해 주세요.');
     } else if (b.pay_method === 'card') {

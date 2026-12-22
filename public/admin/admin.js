@@ -640,6 +640,9 @@ ${d.rows.map(m => `<tr>
     <div class="form-row"><span class="small">판매하지 않을 분류 (금 시세 온라인몰 모드에서 숨김) — 체크한 분류는 메뉴·상품 목록·검색·메인 진열에서 빠지고, 상품 페이지는 목록으로 넘어갑니다. 주얼리만 남기면 메뉴가 반지·목걸이·팔찌 같은 종류별로 바뀝니다. 저장 후 바로 적용됩니다.</span>
       <div class="chk-row">${Object.entries(CAT).map(([k, v]) => `<label class="check"><input type="checkbox" class="hidecat" value="${k}" ${String(s.hidden_categories || '').split(',').includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div>
       <input type="hidden" name="hidden_categories" value="${esc(s.hidden_categories || '')}"></div>
+    <div class="form-row"><span class="small">계좌이체만 받는 분류 — 체크한 분류의 상품은 카드·카카오페이·네이버페이 결제를 받지 않고 무통장 입금으로만 주문됩니다. 함께 담은 다른 상품도 같은 주문이면 계좌이체로 진행됩니다.</span>
+      <div class="chk-row">${Object.entries(CAT).map(([k, v]) => `<label class="check"><input type="checkbox" class="bankcat" value="${k}" ${String(s.bank_only_categories || '').split(',').includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div>
+      <input type="hidden" name="bank_only_categories" value="${esc(s.bank_only_categories || '')}"></div>
     <div class="row3">
     <label>기본 배송비(원) <input name="shipping_fee" type="number" value="${esc(s.shipping_fee)}"></label>
     <label>무료배송 기준(원) <input name="free_ship_over" type="number" value="${esc(s.free_ship_over)}"></label>
@@ -690,6 +693,7 @@ ${coupons.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name)}</td><td
     $('#shopForm').onsubmit = async (e) => {
       e.preventDefault();
       e.target.hidden_categories.value = $$('.hidecat').filter(c => c.checked).map(c => c.value).join(',');
+      e.target.bank_only_categories.value = $$('.bankcat').filter(c => c.checked).map(c => c.value).join(',') || 'none';
       const o = Object.fromEntries(new FormData(e.target));
       await api('/shop-settings', { method: 'POST', body: o }); toast('저장했습니다');
     };

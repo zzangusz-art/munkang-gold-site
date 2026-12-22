@@ -236,6 +236,13 @@ if (!getSetting('restore_gold_hide_pure_20261119')) {
   setSetting('hidden_categories', 'women,men,baby,gift,goldbar,silverbar');
   setSetting('restore_gold_hide_pure_20261119', String(now()));
 }
+// 모든 분류 판매 재개 + 골드바·실버바는 계좌이체 전용 — 1회(2026-12-22, 재현 지시)
+if (!getSetting('sell_all_bankonly_20261222')) {
+  setSetting('shop_mode', 'gold');
+  setSetting('hidden_categories', '');
+  setSetting('bank_only_categories', 'goldbar,silverbar');
+  setSetting('sell_all_bankonly_20261222', String(now()));
+}
 // 주얼리몰 BEST 기본 지정(카탈로그 14K 대표 상품) — 1회
 if (!getSetting('best_jewelry_20261019')) {
   db.prepare("UPDATE products SET featured=1 WHERE slug IN ('14k-ball-ring-2-5mm','14k-twist-ring-4-5mm','14k-bubble-necklace-42cm','14k-moissanite-tennis-bracelet-3mm','14k-diamond-5bu-stud-earrings')").run();

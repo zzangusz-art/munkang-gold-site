@@ -6,6 +6,7 @@ const { page } = require('../lib/layout');
 const settings = require('../lib/settings');
 const quotes = require('../lib/quotes');
 const cart = require('../lib/cart');
+const mode = require('../lib/mode');
 const member = require('../lib/member');
 const { productCard } = require('../lib/cards');
 const { CAT_LABEL } = require('../lib/content/templates');
@@ -63,6 +64,7 @@ router.get('/products/:slug', (req, res, next) => {
     ${p.badge || p.ready_today ? `<p class="pd-badges">${p.ready_today ? '<span class="badge badge-today">오늘 출발</span>' : ''}${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ''}</p>` : ''}
     <p class="pd-price"><b id="pdPrice">${base.price ? money(base.price) : '시세 문의'}</b></p>
     <p class="pd-ship">배송비 ${ship ? money(ship) + ` (${money(cart.freeShipOver())} 이상 무료)` : '무료'} · 매장 수령 가능</p>
+    ${mode.isBankOnly(p) ? '<p class="pd-bankonly">계좌이체(무통장 입금) 전용 상품입니다. 카드·간편결제는 받지 않습니다.</p>' : ''}
     <div class="pd-opts">${optionBlock}
       <label class="po-row"><span>수량</span><input type="number" id="pdQty" min="1" max="99" value="1"></label>
     </div>
@@ -71,7 +73,7 @@ router.get('/products/:slug', (req, res, next) => {
       <button type="button" class="pd-like${liked ? ' on' : ''}" id="pdLike" aria-label="찜하기">♥</button>
       <button type="button" class="btn btn-ghost lg" id="pdCart">장바구니</button>
       <button type="button" class="btn btn-gold lg" id="pdBuy">구매하기</button>
-      ${require('../lib/seedpay').enabled() ? `<div class="pd-easy"><button type="button" class="btn-easy npay" data-easy="npay" aria-label="네이버페이로 구매">${PAY_ICON.npay}<span>구매</span></button><button type="button" class="btn-easy kakaopay" data-easy="kakaopay" aria-label="카카오페이로 구매">${PAY_ICON.kakaopay}<span>구매</span></button></div>` : ''}
+      ${require('../lib/seedpay').enabled() && !mode.isBankOnly(p) ? `<div class="pd-easy"><button type="button" class="btn-easy npay" data-easy="npay" aria-label="네이버페이로 구매">${PAY_ICON.npay}<span>구매</span></button><button type="button" class="btn-easy kakaopay" data-easy="kakaopay" aria-label="카카오페이로 구매">${PAY_ICON.kakaopay}<span>구매</span></button></div>` : ''}
     </div>
     <p class="form-msg" id="pdMsg" aria-live="polite"></p>
   </div>
@@ -131,6 +133,7 @@ router.get('/cart', (req, res) => {
     <dl><dt>상품 금액</dt><dd>${money(t.itemsTotal)}</dd><dt>배송비</dt><dd>${t.shipping ? money(t.shipping) : '무료'}</dd></dl>
     <p class="cs-total">합계 <b>${money(t.itemsTotal + t.shipping)}</b></p>
     <a class="btn btn-gold block lg${items.length ? '' : ' disabled'}" href="${items.length ? '/checkout' : '#'}">주문하기</a>
+    ${items.some((r) => mode.isBankOnly(r.product)) ? `<p class="note pay-bankonly">${esc(mode.BANK_ONLY_MSG)}</p>` : ''}
     <p class="note">${money(cart.freeShipOver())} 이상 구매 시 배송비가 무료입니다.</p>
   </aside>
 </div></section>`;
@@ -140,6 +143,7 @@ router.get('/cart', (req, res) => {
 // ── 주문서 ──
 router.get('/checkout', (req, res) => {
   const items = cart.list(req, res); const c = ctx(req, res);
+  const bankOnly = items.some((r) => mode.isBankOnly(r.product));   // 골드바·실버바가 있으면 계좌이체만
   if (!items.length) return res.redirect('/cart');
   const t = cart.totals(items, {});
   const m = c.me;
@@ -179,17 +183,18 @@ router.get('/checkout', (req, res) => {
     <div class="co-card"><h2><i>5</i>결제 수단</h2>
     ${(() => {
       const seed = require('../lib/seedpay');
-      if (!seed.keySet()) return `<div class="radio-row"><label><input type="radio" name="pay_method" value="bank" checked> 무통장 입금</label><label><input type="radio" name="pay_method" value="card"${toss.enabled() ? '' : ' disabled'}> 신용·체크카드${toss.enabled() ? (toss.isTest() ? ' (테스트 모드)' : '') : ' (준비 중)'}</label></div>`;
-      const pgTest = req.query.pg === 'test', on = seed.enabled() || pgTest;
+      if (!seed.keySet()) return `<div class="radio-row"><label><input type="radio" name="pay_method" value="bank" checked> 무통장 입금</label><label><input type="radio" name="pay_method" value="card"${toss.enabled() && !bankOnly ? '' : ' disabled'}> 신용·체크카드${toss.enabled() ? (toss.isTest() ? ' (테스트 모드)' : '') : ' (준비 중)'}</label></div>`;
+      const pgTest = req.query.pg === 'test', on = (seed.enabled() || pgTest) && !bankOnly;
       const want = ['card', 'kakaopay', 'npay', 'bank'].includes(req.query.pay) ? req.query.pay : (on ? 'card' : 'bank');
       const pick = on ? want : 'bank';
       const tile = (v, label, sub) => `<label class="pay-tile pay-${v}${!on && v !== 'bank' ? ' off' : ''}"><input type="radio" name="pay_method" value="${v}"${pick === v ? ' checked' : ''}${!on && v !== 'bank' ? ' disabled' : ''}>${PAY_ICON[v]}<b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</label>`;
-      return `<div class="pay-tiles">${tile('card', '신용·체크카드', '')}${tile('kakaopay', '카카오페이', '')}${tile('npay', '네이버페이', '')}${tile('bank', '무통장 입금', '')}</div>
-      ${pgTest ? '<input type="hidden" name="pg_test" value="1"><p class="note">시험 결제 주소입니다. 실제 카드로 결제되며, 관리자에서 취소할 수 있습니다.</p>' : !on ? '<p class="note">카드·간편결제는 준비 중입니다. 지금은 무통장 입금으로 주문해 주세요.</p>' : ''}`;
+      return `<div class="pay-tiles">${tile('card', '신용·체크카드', '')}${tile('kakaopay', '카카오페이', '')}${tile('npay', '네이버페이', '')}${tile('bank', bankOnly ? '계좌이체' : '무통장 입금', '')}</div>
+      ${bankOnly ? `<p class="note pay-bankonly">${esc(mode.BANK_ONLY_MSG)}</p>` : ''}
+      ${bankOnly ? '' : pgTest ? '<input type="hidden" name="pg_test" value="1"><p class="note">시험 결제 주소입니다. 실제 카드로 결제되며, 관리자에서 취소할 수 있습니다.</p>' : !on ? '<p class="note">카드·간편결제는 준비 중입니다. 지금은 무통장 입금으로 주문해 주세요.</p>' : ''}`;
     })()}
     <input type="hidden" name="src" id="coSrc" value="">
     ${!require('../lib/seedpay').keySet() && toss.enabled() ? `<div id="tossBox" hidden data-client-key="${attr(toss.clientKey())}" data-customer-key="${attr(c.me ? 'mk-member-' + require('crypto').createHash('sha256').update(String(c.me.id) + (process.env.JWT_SECRET || '')).digest('hex').slice(0, 24) : 'ANONYMOUS')}" data-card-max="${toss.cardMax()}"><div id="payment-method"></div><div id="agreement"></div><p class="note">카드 결제는 1회 ${fmtNum(toss.cardMax())}원까지 가능합니다.</p></div>` : ''}
-    <p class="note" id="bankNote"${(() => { const sd = require('../lib/seedpay'); return sd.keySet() && (sd.enabled() || req.query.pg === 'test') && req.query.pay !== 'bank' ? ' hidden' : ''; })()}>${esc(settings.cfg('bank_info') || '입금 계좌는 주문 완료 후 안내드립니다.')}</p>
+    <p class="note" id="bankNote"${(() => { const sd = require('../lib/seedpay'); return !bankOnly && sd.keySet() && (sd.enabled() || req.query.pg === 'test') && req.query.pay !== 'bank' ? ' hidden' : ''; })()}>${esc(settings.cfg('bank_info') || '입금 계좌는 주문 완료 후 안내드립니다.')}</p>
     </div>
     <div class="co-final">
     <label class="agree co-agree"><input type="checkbox" name="agree" required> <span>주문 내용을 확인했으며 <a href="/terms" target="_blank">이용약관</a>, <a href="/privacy" target="_blank">개인정보 수집·이용</a>, <a href="/policy" target="_blank">교환·환불 안내</a>에 동의합니다. <b class="req">(필수)</b></span></label>
