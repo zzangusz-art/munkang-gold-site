@@ -642,7 +642,8 @@ ${d.rows.map(m => `<tr>
       <input type="hidden" name="hidden_categories" value="${esc(s.hidden_categories || '')}"></div>
     <div class="form-row"><span class="small">계좌이체만 받는 분류 — 체크한 분류의 상품은 카드·카카오페이·네이버페이 결제를 받지 않고 무통장 입금으로만 주문됩니다. 함께 담은 다른 상품도 같은 주문이면 계좌이체로 진행됩니다.</span>
       <div class="chk-row">${Object.entries(CAT).map(([k, v]) => `<label class="check"><input type="checkbox" class="bankcat" value="${k}" ${String(s.bank_only_categories || '').split(',').includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div>
-      <input type="hidden" name="bank_only_categories" value="${esc(s.bank_only_categories || '')}"></div>
+      <input type="hidden" name="bank_only_categories" value="${esc(s.bank_only_categories || '')}">
+      <label class="check"><input type="checkbox" id="bankPure" ${String(s.bank_only_pure) !== '0' ? 'checked' : ''}> 순금(24K)·순은 상품은 분류와 상관없이 모두 계좌이체만 받기 (14K·18K 주얼리는 카드·간편결제 가능)</label><input type="hidden" name="bank_only_pure" value="${esc(s.bank_only_pure || '1')}"></div>
     <div class="row3">
     <label>기본 배송비(원) <input name="shipping_fee" type="number" value="${esc(s.shipping_fee)}"></label>
     <label>무료배송 기준(원) <input name="free_ship_over" type="number" value="${esc(s.free_ship_over)}"></label>
@@ -694,6 +695,7 @@ ${coupons.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name)}</td><td
       e.preventDefault();
       e.target.hidden_categories.value = $$('.hidecat').filter(c => c.checked).map(c => c.value).join(',');
       e.target.bank_only_categories.value = $$('.bankcat').filter(c => c.checked).map(c => c.value).join(',') || 'none';
+      e.target.bank_only_pure.value = $('#bankPure').checked ? '1' : '0';
       const o = Object.fromEntries(new FormData(e.target));
       await api('/shop-settings', { method: 'POST', body: o }); toast('저장했습니다');
     };

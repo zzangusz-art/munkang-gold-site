@@ -205,13 +205,13 @@ window.MKA_PRODUCTS = function (ctx) {
   }
 
   // ════════ 상품 목록 ════════
-  const LIST_F = ['name', 'category', 'weight_g', 'labor', 'price_fixed', 'badge', 'section_tag', 'sort', 'featured', 'ready_today', 'status'];
+  const LIST_F = ['name', 'category', 'weight_g', 'labor', 'price_fixed', 'badge', 'section_tag', 'sort', 'featured', 'ready_today', 'bank_only', 'status'];
   views.products = async () => {
     const all = await api('/products'); const byId = Object.fromEntries(all.map((p) => [p.id, p]));
     const changes = {};   // id → {필드: 값}
     const cats = Object.keys(CAT).filter((k) => all.some((p) => p.category === k));
     const val = (el) => el.type === 'checkbox' ? (el.dataset.f === 'status' ? (el.checked ? 'published' : 'draft') : el.checked) : el.value;
-    const orig = (p, f) => f === 'featured' || f === 'ready_today' ? !!p[f] : f === 'status' ? (p.status === 'draft' ? 'draft' : 'published') : String(p[f] ?? '');
+    const orig = (p, f) => f === 'featured' || f === 'ready_today' || f === 'bank_only' ? !!p[f] : f === 'status' ? (p.status === 'draft' ? 'draft' : 'published') : String(p[f] ?? '');
     const row = (p) => `<tr data-id="${p.id}" data-n="${esc(p.name.toLowerCase())}" data-c="${p.category}" data-s="${p.status === 'draft' ? 'draft' : 'published'}">
 <td><input type="checkbox" data-sel aria-label="선택"></td>
 <td><a class="pthumb" href="#/product/${p.id}" title="편집">${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : `<span>${p.metal === 'silver' ? 'Ag' : 'Au'}</span>`}</a></td>
@@ -226,13 +226,14 @@ window.MKA_PRODUCTS = function (ctx) {
 <td><input data-f="sort" type="number" value="${p.sort ?? 0}" class="w-xs"></td>
 <td class="c"><input type="checkbox" data-f="featured"${p.featured ? ' checked' : ''} aria-label="BEST"></td>
 <td class="c"><input type="checkbox" data-f="ready_today"${p.ready_today ? ' checked' : ''} aria-label="오늘 출발"></td>
+<td class="c"><input type="checkbox" data-f="bank_only"${p.bank_only ? ' checked' : ''} aria-label="계좌이체만" title="체크하면 카드·간편결제 불가(분류 설정으로 막힌 상품은 체크와 상관없이 이체만)"></td>
 <td class="c"><label class="sw"><input type="checkbox" data-f="status"${p.status !== 'draft' ? ' checked' : ''}><i></i></label></td>
 <td class="acts"><a class="btn sm" href="#/product/${p.id}">편집</a><button type="button" class="btn sm" data-dup="${p.id}">복제</button><button type="button" class="btn sm danger" data-del="${p.id}">삭제</button></td></tr>`;
     $('#view').innerHTML = `<h1>상품 관리 <span class="muted small">${all.length}개 · 공개 ${all.filter((p) => p.status !== 'draft').length}개</span></h1>
 <p class="help">표에서 바로 고치고 아래 「변경 저장」을 누르면 한 번에 반영됩니다. 사진·옵션·상세페이지는 「편집」에서 고칩니다. 가격 = (판매 시세/g × 순중량 + 공임) × (1+마진), 고정가를 넣으면 시세와 상관없이 그 값으로 팝니다.</p>
 <div class="toolbar ptools"><input id="pq" type="search" placeholder="상품명 검색" style="max-width:220px"><select id="pc"><option value="">전체 분류</option>${cats.map((k) => `<option value="${k}">${CAT[k]}</option>`).join('')}</select><select id="ps"><option value="">공개·비공개</option><option value="published">공개만</option><option value="draft">비공개만</option></select><span class="sp"></span><a class="btn gold" href="#/product/new">+ 상품 추가</a></div>
 <div class="bulkbar" id="bulk" hidden><b id="bulkN"></b><button type="button" class="btn sm" data-b="pub">공개</button><button type="button" class="btn sm" data-b="draft">비공개</button><select id="bulkCat"><option value="">분류 바꾸기</option>${Object.entries(CAT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><button type="button" class="btn sm danger" data-b="del">선택 삭제</button></div>
-<div class="tbl ptbl"><table><thead><tr><th><input type="checkbox" id="selAll" aria-label="모두 선택"></th><th>사진</th><th>상품명</th><th>분류</th><th>순중량(g)</th><th>공임(원)</th><th>고정가(원)</th><th class="num">지금 가격</th><th>뱃지</th><th>메인 진열</th><th>정렬</th><th>BEST</th><th>오늘 출발</th><th>공개</th><th></th></tr></thead><tbody>${all.map(row).join('') || '<tr><td colspan="15" class="muted">상품이 없습니다.</td></tr>'}</tbody></table></div>
+<div class="tbl ptbl"><table><thead><tr><th><input type="checkbox" id="selAll" aria-label="모두 선택"></th><th>사진</th><th>상품명</th><th>분류</th><th>순중량(g)</th><th>공임(원)</th><th>고정가(원)</th><th class="num">지금 가격</th><th>뱃지</th><th>메인 진열</th><th>정렬</th><th>BEST</th><th>오늘 출발</th><th>이체만</th><th>공개</th><th></th></tr></thead><tbody>${all.map(row).join('') || '<tr><td colspan="15" class="muted">상품이 없습니다.</td></tr>'}</tbody></table></div>
 <datalist id="mkBadges">${BADGES.map((b) => `<option value="${b}">`).join('')}</datalist>
 <div class="savebar" id="savebar" hidden><span id="saveN"></span><span class="sp"></span><button type="button" class="btn" id="undoAll">되돌리기</button><button type="button" class="btn primary" id="saveAll">변경 저장</button></div>`;
     const paintSave = () => { const n = Object.keys(changes).length; $('#savebar').hidden = !n; $('#saveN').textContent = `바뀐 상품 ${n}개 — 아직 저장 안 됨`; DIRTY = n ? `상품 ${n}개를 고쳤는데 저장하지 않았습니다.` : null; };
@@ -286,7 +287,7 @@ window.MKA_PRODUCTS = function (ctx) {
   <div class="row3"><label>분류 ${sel('category', Object.entries(CAT), p.category)}</label><label>뱃지 <input name="badge" list="mkBadges2" value="${esc(p.badge || '')}" placeholder="BEST / NEW / 선물추천"></label><label>메인 화면 진열 ${sel('section_tag', SECTIONS, p.section_tag || '')}</label></div>
   <label><span>한 줄 소개 <small class="muted">상품 목록·검색 결과에 보입니다</small></span><input name="summary" value="${esc(p.summary || '')}" maxlength="200"></label>
   <div class="row3"><label>공개 여부 ${sel('status', [['published', '공개(판매 중)'], ['draft', '비공개(숨김)']], p.status === 'draft' ? 'draft' : 'published')}</label><label><span>정렬 <small class="muted">작을수록 앞</small></span><input name="sort" type="number" value="${p.sort ?? 0}"></label><label><span>상품 주소 <small class="muted">비우면 자동</small></span><input name="slug" value="${esc(p.slug || '')}" placeholder="14k-diamond-earrings"></label></div>
-  <div class="checks"><label class="check"><input type="checkbox" name="featured"${p.featured ? ' checked' : ''}> BEST(홈 추천)</label><label class="check"><input type="checkbox" name="ready_today"${p.ready_today ? ' checked' : ''}> 오늘 출발</label></div>
+  <div class="checks"><label class="check"><input type="checkbox" name="featured"${p.featured ? ' checked' : ''}> BEST(홈 추천)</label><label class="check"><input type="checkbox" name="ready_today"${p.ready_today ? ' checked' : ''}> 오늘 출발</label><label class="check"><input type="checkbox" name="bank_only"${p.bank_only ? ' checked' : ''}> 계좌이체만 받기(카드·간편결제 불가)</label></div>
   <datalist id="mkBadges2">${BADGES.map((b) => `<option value="${b}">`).join('')}</datalist>
 </div>
 <div class="card"><h2>가격·재고</h2><p class="h-sub">고정가를 비우면 시세에 맞춰 가격이 자동으로 바뀝니다.</p>
@@ -333,7 +334,7 @@ window.MKA_PRODUCTS = function (ctx) {
     // 저장
     const collect = () => {
       const b = Object.fromEntries(new FormData(f)); if (id) b.id = id;
-      ['featured', 'ready_today'].forEach((k) => { b[k] = f[k].checked; });
+      ['featured', 'ready_today', 'bank_only'].forEach((k) => { b[k] = f[k].checked; });
       const ol = getOpts().filter((o) => o.label); b.karat_option = ol.some((o) => o.kind === 'karat' && /18/.test(o.label));
       b.images_json = JSON.stringify(imgs); b.image = imgs[0] || ''; b.detail_images = JSON.stringify(details); b.body_html = ed.html();
       b.stone_json = JSON.stringify(ol.filter((o) => o.kind === 'stone').map((o) => ({ name: o.label, add: Number(o.add_price) || 0 })));

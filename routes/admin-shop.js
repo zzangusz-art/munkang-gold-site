@@ -140,7 +140,7 @@ router.post('/home-faq', (req, res) => {
 });
 
 // ── 쇼핑 설정 ──
-const SHOP_KEYS = ['ship_delay_days', 'hidden_categories', 'bank_only_categories', 'shop_mode', 'max_product_price', 'card_max_amount', 'shipping_fee', 'free_ship_over', 'point_rate_pct', 'bank_info', 'popular_keywords', 'pg_client_key', 'pg_secret_key'];
+const SHOP_KEYS = ['ship_delay_days', 'hidden_categories', 'bank_only_categories', 'bank_only_pure', 'shop_mode', 'max_product_price', 'card_max_amount', 'shipping_fee', 'free_ship_over', 'point_rate_pct', 'bank_info', 'popular_keywords', 'pg_client_key', 'pg_secret_key'];
 router.get('/shop-settings', (req, res) => {
   const { getSetting } = require('../db');
   const settings = require('../lib/settings');

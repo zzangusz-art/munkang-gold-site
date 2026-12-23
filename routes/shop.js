@@ -64,7 +64,7 @@ router.get('/products/:slug', (req, res, next) => {
     ${p.badge || p.ready_today ? `<p class="pd-badges">${p.ready_today ? '<span class="badge badge-today">오늘 출발</span>' : ''}${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ''}</p>` : ''}
     <p class="pd-price"><b id="pdPrice">${base.price ? money(base.price) : '시세 문의'}</b></p>
     <p class="pd-ship">배송비 ${ship ? money(ship) + ` (${money(cart.freeShipOver())} 이상 무료)` : '무료'} · 매장 수령 가능</p>
-    ${mode.isBankOnly(p) ? '<p class="pd-bankonly">계좌이체(무통장 입금) 전용 상품입니다. 카드·간편결제는 받지 않습니다.</p>' : ''}
+    ${mode.isBankOnly(p) ? '<p class="pd-bankonly">계좌이체(무통장 입금) 전용 상품입니다. 카드·카카오페이·네이버페이 결제는 받지 않습니다.</p>' : ''}
     <div class="pd-opts">${optionBlock}
       <label class="po-row"><span>수량</span><input type="number" id="pdQty" min="1" max="99" value="1"></label>
     </div>
