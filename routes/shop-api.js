@@ -108,6 +108,7 @@ router.post('/qna', (req, res) => {
   db.prepare('INSERT INTO qna (member_id,name,phone,email,kind,secret,title,body,created_at) VALUES (?,?,?,?,?,1,?,?,?)')
     .run(m ? m.id : null, String(b.name || '').slice(0, 40), String(b.phone || '').slice(0, 20), String(b.email || '').slice(0, 80),
       ['order', 'product', 'delivery', 'etc'].includes(b.kind) ? b.kind : 'etc', String(b.title).slice(0, 80), String(b.body).slice(0, 2000), now());
+  require('../lib/notify').qna({ title: String(b.title) });
   ok(res, {});
 });
 

@@ -38,7 +38,7 @@
   const NAV = [
     ['현황', [['', '홈'], ['traffic', '방문·유입'], ['orders', '결제 주문', 'ship'], ['inquiries', '예약·문의', 'inq'], ['qna', '1:1 문의', 'qna'], ['members', '회원']]],
     ['시세·상품', [['quotes', '오늘 시세'], ['products', '상품 관리']]],
-    ['사이트 꾸미기', [['shop', '배너·쇼핑몰 설정'], ['notice', '공지·후기·유튜브']]],
+    ['사이트 꾸미기', [['shop', '배너·쇼핑몰 설정'], ['notice', '공지·후기·유튜브'], ['pages', '안내 페이지']]],
   ];
   const OWNER_NAV = [['posts', '블로그'], ['auto', '자동발행'], ['plan', '4주 실행계획'], ['reports', '리포트·스크린샷'], ['audit', '기술 감사'], ['settings', '사이트 설정']];
   const DEV_ONLY = OWNER_NAV.map(x => x[0]);
@@ -46,7 +46,7 @@
     '': ['홈', ''], traffic: ['방문·유입', '사람 방문과 AI·검색 크롤러 기록입니다. 줄을 누르면 세부 내역이 열립니다.'],
     orders: ['결제 주문', ''], inquiries: ['예약·문의', '매장 방문·매입 예약과 상담 문의입니다. 연락한 뒤 상태를 바꿔 두세요.'],
     qna: ['1:1 문의', '회원이 남긴 문의입니다. 답을 저장하면 손님 마이페이지에 바로 보입니다.'], members: ['회원', ''],
-    quotes: ['오늘 시세', ''], products: ['상품 관리', ''], product: ['상품 편집', '사진·옵션·상세페이지까지 여기서 고치고 아래 「저장」을 누르세요.'], shop: ['배너·쇼핑몰 설정', ''], notice: ['공지·후기·유튜브', ''],
+    quotes: ['오늘 시세', ''], products: ['상품 관리', ''], pages: ['안내 페이지', '교환·환불·배송 안내, 이용약관, 개인정보처리방침을 직접 고칩니다. 저장하면 홈페이지에 바로 반영됩니다.'], product: ['상품 편집', '사진·옵션·상세페이지까지 여기서 고치고 아래 「저장」을 누르세요.'], shop: ['배너·쇼핑몰 설정', ''], notice: ['공지·후기·유튜브', ''],
     posts: ['블로그', ''], auto: ['자동발행', ''], plan: ['4주 실행계획', ''], reports: ['리포트·스크린샷', ''], audit: ['기술 감사', ''], settings: ['사이트 설정', ''],
     me: ['내 계정', '비밀번호를 바꿉니다. 처음 받은 비밀번호는 꼭 바꿔 주세요.'],
   };
@@ -407,11 +407,11 @@ ${o.delayed ? `<div class="box warn">결제 뒤 오래 지났는데 아직 발�
         <button class="btn ${s.enabled ? 'danger' : 'pri'}" id="payToggle" type="button">${s.enabled ? '홈페이지 결제 끄기' : '홈페이지 결제 켜기'}</button>
         <a class="btn" href="/checkout?pg=test" target="_blank" rel="noopener">시험 결제 주소(/checkout?pg=test)</a></div>
         <p class="help">결제를 꺼 둔 상태에서도 시험 결제 주소에서는 카드·간편결제를 쓸 수 있습니다. 켜기는 연결 점검이 통과해야 됩니다.</p>`;
-      $('#payProbe').onclick = (e) => busy(e.target, async () => { const r = await api('/pay/probe', { method: 'POST' }); paint(s, r); });
-      $('#payToggle').onclick = (e) => busy(e.target, async () => { if (!confirm(s.enabled ? '홈페이지 카드·간편결제를 끌까요?' : '홈페이지 카드·간편결제를 켤까요? 손님 주문서에 바로 보입니다.')) return; const r = await api('/pay/enable', { method: 'POST', body: { on: !s.enabled } }); toast(r.enabled ? '결제를 켰습니다' : '결제를 껐습니다'); paint(r, p); });
+      $('#payProbe', box).onclick = (e) => busy(e.target, async () => { const r = await api('/pay/probe', { method: 'POST' }); paint(s, r); });
+      $('#payToggle', box).onclick = (e) => busy(e.target, async () => { if (!confirm(s.enabled ? '홈페이지 카드·간편결제를 끌까요?' : '홈페이지 카드·간편결제를 켤까요? 손님 주문서에 바로 보입니다.')) return; const r = await api('/pay/enable', { method: 'POST', body: { on: !s.enabled } }); toast(r.enabled ? '결제를 켰습니다' : '결제를 껐습니다'); paint(r, p); });
     };
+    const h = $('#view > h1'); if (h) h.after(box); else $('#view').prepend(box);   // 먼저 붙이고 그린다(붙이기 전에는 단추를 찾지 못해 동작하지 않던 문제)
     paint(st, null);
-    $('#view').prepend(box);
   }
 
   // ── 1:1 문의 ──
@@ -629,6 +629,28 @@ ${d.rows.map(m => `<tr>
     $$('[data-msave]').forEach(b => b.onclick = () => busy(b, async () => { await api(`/members/${b.dataset.msave}/memo`, { method: 'POST', body: { memo: $(`[data-memo="${b.dataset.msave}"]`).value } }); toast('메모 저장'); }));
   };
 
+  // 주문 알림(텔레그램·메일) — 배너·쇼핑몰 설정 맨 위 카드
+  async function notifyPanel() {
+    const box = document.createElement('div'); box.className = 'card'; box.id = 'notifyCard';
+    const first = $('#view .card'); if (first) first.parentNode.insertBefore(box, first); else $('#view').appendChild(box);
+    const EV = [['order', '무통장 주문 접수'], ['paid', '카드·간편결제 완료'], ['check', '결제 확인 필요'], ['inquiry', '예약·문의'], ['qna', '1:1 문의']];
+    const paint = async () => {
+      const n = await api('/notify'); const on = new Set(n.events);
+      box.innerHTML = `<h2>주문 알림 (휴대폰·메일)</h2><p class="h-sub">새 주문·결제·문의가 들어오면 텔레그램(휴대폰 알림)과 메일로 알려 드립니다. 손님 연락처·주소는 알림에 넣지 않고 관리자 화면 링크만 보냅니다.</p>
+<table class="list kv"><tbody>
+<tr><th>텔레그램</th><td>${n.telegram.token ? (n.telegram.chats ? `<span class="pill ok">연결됨</span> 대화방 ${n.telegram.chats}곳` : '<span class="pill warn">대화방 필요</span> 봇에게 말을 건 뒤 「대화방 찾기」') : '<span class="pill">설정 안 됨</span> Railway 변수 NOTIFY_TELEGRAM_TOKEN 필요'}</td></tr>
+<tr><th>메일</th><td>${n.mail.smtp ? `<span class="pill ok">보내는 계정 ${esc(n.mail.from)}</span>` : '<span class="pill">설정 안 됨</span> Railway 변수 SMTP_USER·SMTP_PASS(Gmail 앱 비밀번호) 필요'} ${n.mail.to.length ? `→ 받는 주소 ${esc(n.mail.to.join(', '))}` : ''}</td></tr>
+</tbody></table>
+<form class="form" id="nf"><div class="row"><label>텔레그램 대화방 ID <input name="chat" value="${esc(n.chat)}" placeholder="대화방 찾기로 채워집니다"></label><label>알림 받을 메일(쉼표로 여러 개) <input name="emailTo" value="${esc(n.emailTo)}" placeholder="비우면 사업자 이메일"></label></div>
+<div class="chk-row">${EV.map(([k, v]) => `<label class="check"><input type="checkbox" class="nev" value="${k}" ${on.has(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div>
+<div class="toolbar"><button class="btn primary">저장</button><button type="button" class="btn" id="nFind"${n.telegram.token ? '' : ' disabled'}>텔레그램 대화방 찾기</button><button type="button" class="btn" id="nTest">시험 알림 보내기</button></div><p class="small muted" id="nMsg"></p></form>`;
+      $('#nf').onsubmit = async (e) => { e.preventDefault(); await api('/notify', { method: 'POST', body: { chat: e.target.chat.value, emailTo: e.target.emailTo.value, events: $$('.nev').filter(c => c.checked).map(c => c.value) } }); toast('알림 설정을 저장했습니다'); paint(); };
+      $('#nFind').onclick = (e) => busy(e.target, async () => { const r = await api('/notify/find-chats', { method: 'POST', body: {} }); $('#nMsg').textContent = r.msg + (r.chats && r.chats.length ? ' — ' + r.chats.map(c => `${c.name || c.type} ${c.id}`).join(', ') : ''); if (r.chats && r.chats.length && !$('#nf').chat.value) $('#nf').chat.value = r.chats.map(c => c.id).join(','); });
+      $('#nTest').onclick = (e) => busy(e.target, async () => { const r = await api('/notify/test', { method: 'POST', body: {} }); $('#nMsg').textContent = r.msg || `텔레그램: ${r.telegram || '보내지 않음'} · 메일: ${r.mail || '보내지 않음'}`; toast(r.ok ? '시험 알림을 보냈습니다' : '보내지 못한 곳이 있습니다', !r.ok); });
+    };
+    try { await paint(); } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+  }
+
   views.shop = async () => {
     const [coupons, banners, st] = await Promise.all([api('/coupons'), api('/banners'), api('/shop-settings')]);
     const s = st.settings || st;
@@ -691,6 +713,7 @@ ${coupons.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.name)}</td><td
       });
     }
     if (isOwner()) payPanel();
+    notifyPanel();
     $('#shopForm').onsubmit = async (e) => {
       e.preventDefault();
       e.target.hidden_categories.value = $$('.hidecat').filter(c => c.checked).map(c => c.value).join(',');

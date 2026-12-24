@@ -19,7 +19,7 @@ window.MKA_PRODUCTS = function (ctx) {
     const a = e.target.closest('a[href^="#/"]'); if (!a || !DIRTY) return;
     if (!confirm(DIRTY + '\n저장하지 않고 나갈까요?')) { e.preventDefault(); e.stopPropagation(); } else DIRTY = null;
   }, true);
-  window.addEventListener('hashchange', () => { if (!/^#\/products?(\/|$)/.test(location.hash)) DIRTY = null; });
+  window.addEventListener('hashchange', () => { if (!/^#\/(products?|pages)(\/|$)/.test(location.hash)) DIRTY = null; });
 
   // ── 이미지 줄이기(브라우저에서) → 올리기 ──
   async function shrink(file, maxW) {
@@ -203,6 +203,21 @@ window.MKA_PRODUCTS = function (ctx) {
     };
     return () => $$('tr', tb).map((tr) => Object.fromEntries($$('[data-k]', tr).map((el) => [el.dataset.k, el.value.trim()])));
   }
+
+  // ════════ 안내 페이지 ════════
+  views.pages = async (args = []) => {
+    const list = await api('/pages'); const cur = list.find((x) => x.key === args[0]) || list[0];
+    $('#view').innerHTML = `<div class="toolbar">${list.map((x) => `<a class="btn sm${x.key === cur.key ? ' primary' : ''}" href="#/pages/${x.key}">${esc(x.title)}${x.custom ? ' · 수정됨' : ''}</a>`).join('')}<span class="sp"></span><a class="btn sm" href="${esc(cur.path)}" target="_blank" rel="noopener">홈페이지에서 보기 ↗</a></div>
+<form id="pgf" class="form card"><h2>${esc(cur.title)}</h2><p class="h-sub">${cur.custom ? '직접 고친 내용이 홈페이지에 보이고 있습니다.' : '지금은 기본 문구가 보이고 있습니다. 고쳐서 저장하면 그 내용으로 바뀝니다.'} 배송비·사업자 정보 같은 값은 기본 문구에서는 설정에 맞춰 자동으로 바뀌지만, 직접 고친 뒤에는 적은 그대로 보입니다.</p>
+<label><span>제목 아래 안내 문장</span><input name="lead" value="${esc(cur.lead)}" maxlength="500"></label>
+<div id="pged" style="margin-top:10px"></div></form>
+<div class="savebar on"><span id="pgstate" class="muted">고친 내용이 없습니다</span><span class="sp"></span>${cur.custom ? '<button type="button" class="btn" id="pgReset">기본 문구로 되돌리기</button>' : ''}<button type="button" class="btn primary" id="pgSave">저장</button></div>`;
+    let dirty = false; const touch = () => { if (!dirty) { dirty = true; $('#pgstate').textContent = '저장하지 않은 변경이 있습니다'; $('#pgstate').className = 'warn-t'; } DIRTY = '안내 페이지를 고쳤는데 저장하지 않았습니다.'; };
+    const ed = editor($('#pged'), cur.html, touch);
+    $('#pgf').addEventListener('input', touch);
+    $('#pgSave').onclick = (e) => busy(e.target, async () => { await api('/pages/' + cur.key, { method: 'POST', body: { lead: $('#pgf').lead.value, html: ed.html() } }); DIRTY = null; toast('저장했습니다. 홈페이지에 바로 반영됩니다.'); views.pages([cur.key]); });
+    const rs = $('#pgReset'); if (rs) rs.onclick = (e) => busy(e.target, async () => { if (!confirm('직접 고친 내용을 지우고 기본 문구로 되돌릴까요?')) return; await api('/pages/' + cur.key, { method: 'POST', body: { reset: true } }); DIRTY = null; toast('기본 문구로 되돌렸습니다.'); views.pages([cur.key]); });
+  };
 
   // ════════ 상품 목록 ════════
   const LIST_F = ['name', 'category', 'weight_g', 'labor', 'price_fixed', 'badge', 'section_tag', 'sort', 'featured', 'ready_today', 'bank_only', 'status'];

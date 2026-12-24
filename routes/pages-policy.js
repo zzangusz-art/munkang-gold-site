@@ -22,6 +22,12 @@ function bizLine(s) {
     s.email ? `이메일 ${esc(s.email)}` : '',
   ].filter(Boolean).join(' · ');
 }
+const { getSetting } = require('../db');
+const { sanitizeHtml } = require('../lib/util');
+// 관리자 > 안내 페이지에서 고친 내용(page_<key>_html · page_<key>_lead). 비어 있으면 아래 기본 문구
+const edited = (key) => ({ html: String(getSetting(`page_${key}_html`) || '').trim(), lead: String(getSetting(`page_${key}_lead`) || '').trim() });
+const LAST = {};   // 기본 문구(관리자 편집 화면의 '기본 문구로 되돌리기'용) — 페이지를 그릴 때마다 갱신
+const pick = (key, lead, inner) => { LAST[key] = { lead, inner }; const e = edited(key); return { lead: e.lead ? esc(e.lead) : lead, inner: e.html ? sanitizeHtml(e.html) : inner }; };
 const shell = (h1, lead, inner) => `<section class="page-head"><div class="wrap"><h1>${h1}</h1><p class="bluf">${lead}</p></div></section>
 <section class="section"><div class="wrap narrow prose">${inner}</div></section>`;
 
@@ -63,13 +69,14 @@ router.get('/policy', (req, res) => {
 </ul>
 <h2>결제 안내</h2>
 <ul>
-  <li>결제 수단: 신용·체크카드(토스페이먼츠), 무통장 입금.</li>
+  <li>결제 수단: 신용·체크카드, 카카오페이, 네이버페이(결제대행 씨드페이먼츠), 무통장 입금.</li>
+  <li>순금(24K)·순은 상품(골드바·실버바·돌반지 등)은 계좌이체(무통장 입금)로만 결제할 수 있으며, 함께 주문한 상품도 같은 주문이면 계좌이체로 진행됩니다.</li>
   <li>카드 결제는 1회 ${won(cardMax)}까지 가능합니다. 그 이상은 무통장 입금 또는 매장 결제로 안내합니다.</li>
   <li>표시 가격은 부가세가 포함된 금액입니다. 금·은 시세 연동 상품은 주문 시점의 가격으로 결제되며, 결제 후 시세가 바뀌어도 결제 금액은 바뀌지 않습니다.</li>
 </ul>
 <h2>판매자 정보</h2>
 <p>${bizLine(s)}</p>`;
-  res.send(page({ title: '교환·환불·배송 안내', description: `${s.legal_name} 온라인몰 배송비(${won(ship)}, ${won(free)} 이상 무료)·발송 시점·교환과 반품·환불 기준·결제 수단 안내.`, path: '/policy', body: shell('교환·환불·배송 안내', `시행일 ${EFFECTIVE}. ${esc(s.legal_name)} 온라인몰에서 구매한 상품의 배송과 교환·반품·환불 기준입니다.`, inner), breadcrumbs: [{ name: '교환·환불·배송 안내', href: '/policy' }] }));
+  res.send(page({ title: '교환·환불·배송 안내', description: `${s.legal_name} 온라인몰 배송비(${won(ship)}, ${won(free)} 이상 무료)·발송 시점·교환과 반품·환불 기준·결제 수단 안내.`, path: '/policy', body: (() => { const x = pick('policy', `시행일 ${EFFECTIVE}. ${esc(s.legal_name)} 온라인몰에서 구매한 상품의 배송과 교환·반품·환불 기준입니다.`, inner); return shell('교환·환불·배송 안내', x.lead, x.inner); })(), breadcrumbs: [{ name: '교환·환불·배송 안내', href: '/policy' }] }));
 });
 
 // ── 이용약관 ──
@@ -84,7 +91,7 @@ router.get('/terms', (req, res) => {
     A('제5조 (회원가입과 탈퇴)', '이용자는 몰이 정한 양식에 정보를 기입하고 이 약관에 동의해 회원가입을 신청합니다. 회원은 언제든지 고객센터를 통해 탈퇴를 요청할 수 있으며 몰은 즉시 처리합니다. 허위 정보 기재, 타인 명의 도용, 몰 운영 방해 등의 경우 회원 자격을 제한하거나 상실시킬 수 있습니다.'),
     A('제6조 (구매 신청)', '이용자는 상품 선택, 수령인·배송지·연락처 입력, 약관 및 결제 내용 확인, 결제 수단 선택의 절차로 구매를 신청합니다. 비회원도 주문할 수 있으며 주문번호와 연락처로 주문을 조회할 수 있습니다.'),
     A('제7조 (계약의 성립)', '몰은 구매 신청에 대해 허위 정보 기재, 재고 부족, 거래의 안전을 해칠 우려가 있는 경우 승낙하지 않을 수 있습니다. 몰의 승낙이 수신 확인 통지 형태로 이용자에게 도달한 때 계약이 성립합니다.'),
-    A('제8조 (대금 지급 방법)', `상품 대금은 신용·체크카드(토스페이먼츠 결제대행), 무통장 입금으로 지급할 수 있습니다. 카드 결제는 1회 한도가 있으며 한도를 넘는 금액은 무통장 입금 또는 매장 결제로 안내합니다.`),
+    A('제8조 (대금 지급 방법)', `상품 대금은 신용·체크카드, 카카오페이, 네이버페이(씨드페이먼츠 결제대행), 무통장 입금으로 지급할 수 있습니다. 순금(24K)·순은 상품은 무통장 입금으로만 지급할 수 있습니다. 카드 결제는 1회 한도가 있으며 한도를 넘는 금액은 무통장 입금 또는 매장 결제로 안내합니다.`),
     A('제9조 (상품의 공급)', '몰은 결제 확인 후 영업일 1~3일 안에 상품을 발송합니다. 주문 제작 상품은 별도로 안내한 기간 안에 발송합니다. 자세한 기준은 <a href="/policy">교환·환불·배송 안내</a>를 따릅니다.'),
     A('제10조 (환급)', '몰은 이용자가 구매 신청한 상품을 품절 등의 사유로 공급할 수 없을 때 지체 없이 알리고, 대금을 받은 경우 3영업일 안에 환급하거나 환급에 필요한 조치를 합니다.'),
     A('제11조 (청약철회 등)', '이용자는 상품을 받은 날부터 7일 이내에 청약을 철회할 수 있습니다. 다만 이용자 책임으로 상품이 훼손된 경우, 사용으로 가치가 현저히 감소한 경우, 주문에 따라 개별 제작하는 상품으로 사전에 고지하고 동의를 받은 경우에는 철회가 제한됩니다. 상품이 표시·광고와 다르게 이행된 경우에는 받은 날부터 3개월 이내, 그 사실을 안 날부터 30일 이내에 철회할 수 있습니다.'),
@@ -96,7 +103,7 @@ router.get('/terms', (req, res) => {
     A('부칙', `이 약관은 ${EFFECTIVE}부터 시행합니다.`),
     `<p class="note">${bizLine(s)}</p>`,
   ].join('\n');
-  res.send(page({ title: '이용약관', description: `${s.legal_name} 온라인몰 이용약관 — 회원가입, 구매 신청, 대금 지급, 상품 공급, 청약철회와 환급, 분쟁 해결.`, path: '/terms', body: shell('이용약관', `시행일 ${EFFECTIVE}`, inner), breadcrumbs: [{ name: '이용약관', href: '/terms' }], noindex: true }));
+  res.send(page({ title: '이용약관', description: `${s.legal_name} 온라인몰 이용약관 — 회원가입, 구매 신청, 대금 지급, 상품 공급, 청약철회와 환급, 분쟁 해결.`, path: '/terms', body: (() => { const x = pick('terms', `시행일 ${EFFECTIVE}`, inner); return shell('이용약관', x.lead, x.inner); })(), breadcrumbs: [{ name: '이용약관', href: '/terms' }], noindex: true }));
 });
 
 // ── 개인정보처리방침 (회원·주문·결제 반영) ──
@@ -107,7 +114,7 @@ router.get('/privacy', (req, res) => {
 <table><thead><tr><th>구분</th><th>항목</th></tr></thead><tbody>
 <tr><td>회원가입</td><td>(필수) 이메일, 비밀번호, 이름 · (선택) 연락처, 주소</td></tr>
 <tr><td>상품 주문</td><td>(필수) 주문자 이름·연락처, 받는 분 이름·연락처·주소(택배 선택 시) · (선택) 이메일, 요청 사항</td></tr>
-<tr><td>결제</td><td>카드 결제 시 결제 승인 정보(카드사명, 승인번호 등). 카드번호 등 결제 정보는 결제대행사(토스페이먼츠)가 처리하며 몰은 저장하지 않습니다.</td></tr>
+<tr><td>결제</td><td>카드·간편결제 시 결제 승인 정보(카드사명, 승인번호 등). 카드번호 등 결제 정보는 결제대행사(씨드페이먼츠)가 처리하며 몰은 저장하지 않습니다.</td></tr>
 <tr><td>상담·예약·1:1 문의</td><td>이름, 연락처, 이메일(선택), 문의 내용</td></tr>
 <tr><td>자동 수집</td><td>접속 기록, 브라우저 정보, 유입 경로, 쿠키(로그인·장바구니 유지용)</td></tr>
 </tbody></table>
@@ -118,7 +125,7 @@ router.get('/privacy', (req, res) => {
 <ul><li>계약 또는 청약철회 등에 관한 기록: 5년 (전자상거래법)</li><li>대금 결제 및 재화 등의 공급에 관한 기록: 5년 (전자상거래법)</li><li>소비자의 불만 또는 분쟁 처리에 관한 기록: 3년 (전자상거래법)</li><li>표시·광고에 관한 기록: 6개월 (전자상거래법)</li><li>웹사이트 접속 기록: 3개월 (통신비밀보호법)</li></ul>
 <h2>4. 개인정보 처리 위탁</h2>
 <table><thead><tr><th>수탁자</th><th>위탁 업무</th></tr></thead><tbody>
-<tr><td>토스페이먼츠(주)</td><td>신용·체크카드 결제 처리 및 결제 도용 방지</td></tr>
+<tr><td>씨드페이먼츠</td><td>신용·체크카드·카카오페이·네이버페이 결제 처리 및 결제 도용 방지</td></tr>
 <tr><td>택배사</td><td>상품 배송(택배 선택 시)</td></tr>
 <tr><td>Railway Corporation (미국)</td><td>홈페이지 서버 호스팅 및 데이터 보관 — 개인정보 국외 이전에 해당할 수 있음</td></tr>
 </tbody></table>
@@ -129,7 +136,15 @@ router.get('/privacy', (req, res) => {
 <h2>9. 쿠키 사용</h2><p>로그인 유지와 비회원 장바구니 보관을 위해 쿠키를 사용합니다. 브라우저 설정에서 쿠키 저장을 거부할 수 있으나, 이 경우 로그인과 장바구니 이용이 제한될 수 있습니다.</p>
 <h2>10. 개인정보 보호책임자</h2><p>${s.privacy_officer ? '성명: ' + esc(s.privacy_officer) + ' · ' : ''}연락처: ${esc(s.phone2 || s.phone)}${s.email ? ' · 이메일: ' + esc(s.email) : ''}</p>
 <h2>11. 방침 변경</h2><p>본 방침은 법령·서비스 변경 시 개정될 수 있으며, 개정 시 홈페이지에 시행일과 함께 공지합니다.</p>`;
-  res.send(page({ title: '개인정보처리방침', description: `${s.legal_name} 개인정보처리방침 — 회원·주문·결제·상담 시 수집 항목과 목적, 보유 기간, 처리 위탁(토스페이먼츠·택배사·호스팅), 정보주체의 권리, 보호책임자.`, path: '/privacy', body: shell('개인정보처리방침', `${esc(s.legal_name)}(이하 "몰")는 개인정보 보호법에 따라 이용자의 개인정보를 보호하기 위해 다음과 같이 처리방침을 공개합니다. 시행일 ${EFFECTIVE}.`, inner), breadcrumbs: [{ name: '개인정보처리방침', href: '/privacy' }], noindex: true }));
+  res.send(page({ title: '개인정보처리방침', description: `${s.legal_name} 개인정보처리방침 — 회원·주문·결제·상담 시 수집 항목과 목적, 보유 기간, 처리 위탁(결제대행·택배사·호스팅), 정보주체의 권리, 보호책임자.`, path: '/privacy', body: (() => { const x = pick('privacy', `${esc(s.legal_name)}(이하 "몰")는 개인정보 보호법에 따라 이용자의 개인정보를 보호하기 위해 다음과 같이 처리방침을 공개합니다. 시행일 ${EFFECTIVE}.`, inner); return shell('개인정보처리방침', x.lead, x.inner); })(), breadcrumbs: [{ name: '개인정보처리방침', href: '/privacy' }], noindex: true }));
 });
 
-module.exports = { router, bizLine };
+// 관리자 편집 화면용 기본 문구 — 페이지를 한 번 그려서 LAST 를 채운다(설정값·시세가 반영된 지금의 기본 문구)
+const PAGES = { policy: ['/policy', '교환·환불·배송 안내'], terms: ['/terms', '이용약관'], privacy: ['/privacy', '개인정보처리방침'] };
+function defaults(key) {
+  const fake = { send() {}, setHeader() {}, set() {}, status() { return this; }, type() { return this; }, locals: {} };
+  const layer = router.stack.find((l) => l.route && l.route.path === PAGES[key][0]);
+  try { layer.route.stack[0].handle({ query: {}, headers: {}, cookies: {}, get: () => '' }, fake, () => {}); } catch (_) { /* 그리는 중 오류는 무시 */ }
+  return LAST[key] || { lead: '', inner: '' };
+}
+module.exports = { router, bizLine, PAGES, defaults };

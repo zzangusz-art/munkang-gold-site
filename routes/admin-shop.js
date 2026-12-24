@@ -153,4 +153,32 @@ router.post('/shop-settings', (req, res) => {
   res.json({ ok: true });
 });
 
+// ── 주문 알림(텔레그램·메일) ──
+router.get('/notify', (req, res) => { const { getSetting } = require('../db'); res.json({ ...require('../lib/notify').status(), chat: getSetting('notify_telegram_chat') || '', emailTo: getSetting('notify_email_to') || '', eventsRaw: getSetting('notify_events') || '' }); });
+router.post('/notify', (req, res) => {
+  const b = req.body || {};
+  if ('chat' in b) setSetting('notify_telegram_chat', String(b.chat || '').split(',').map((s) => s.trim()).filter((s) => /^(-?\d{1,20}|@\w{5,32})$/.test(s)).join(','));
+  if ('emailTo' in b) setSetting('notify_email_to', String(b.emailTo || '').split(',').map((s) => s.trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s)).join(','));
+  if ('events' in b) setSetting('notify_events', (Array.isArray(b.events) ? b.events : []).filter((k) => ['order', 'paid', 'check', 'inquiry', 'qna'].includes(k)).join(',') || 'none');
+  res.json(require('../lib/notify').status());
+});
+router.post('/notify/test', async (req, res) => res.json(await require('../lib/notify').test(req.admin && (req.admin.name || req.admin.login_id))));
+router.post('/notify/find-chats', async (req, res) => res.json(await require('../lib/notify').findChats()));
+
+// ── 안내 페이지(교환·환불·배송 / 이용약관 / 개인정보처리방침) 직접 수정 ──
+router.get('/pages', (req, res) => {
+  const P = require('./pages-policy'); const { getSetting } = require('../db');
+  res.json(Object.entries(P.PAGES).map(([key, [path, title]]) => { const d = P.defaults(key); const html = String(getSetting(`page_${key}_html`) || ''); const lead = String(getSetting(`page_${key}_lead`) || '');
+    return { key, path, title, custom: !!(html.trim() || lead.trim()), html: html || d.inner, lead: lead || d.lead.replace(/&quot;/g, '"').replace(/&amp;/g, '&'), defHtml: d.inner, defLead: d.lead }; }));
+});
+router.post('/pages/:key', (req, res) => {
+  const P = require('./pages-policy'); const key = req.params.key; if (!P.PAGES[key]) return res.status(404).json({ error: '없는 페이지입니다.' });
+  const b = req.body || {};
+  if (b.reset) { setSetting(`page_${key}_html`, ''); setSetting(`page_${key}_lead`, ''); return res.json({ ok: true, reset: true }); }
+  const html = require('../lib/util').sanitizeHtml(String(b.html || '')).slice(0, 200000);
+  if (!html.replace(/<[^>]+>/g, '').trim()) return res.status(400).json({ error: '본문이 비어 있습니다. 기본 문구로 되돌리려면 「기본 문구로 되돌리기」를 누르세요.' });
+  setSetting(`page_${key}_html`, html); setSetting(`page_${key}_lead`, String(b.lead || '').slice(0, 500));
+  res.json({ ok: true });
+});
+
 module.exports = { router };
