@@ -638,7 +638,7 @@ ${d.rows.map(m => `<tr>
       const n = await api('/notify'); const on = new Set(n.events);
       box.innerHTML = `<h2>주문 알림 (휴대폰·메일)</h2><p class="h-sub">새 주문·결제·문의가 들어오면 텔레그램(휴대폰 알림)과 메일로 알려 드립니다. 손님 연락처·주소는 알림에 넣지 않고 관리자 화면 링크만 보냅니다.</p>
 <table class="list kv"><tbody>
-<tr><th>텔레그램</th><td>${n.telegram.token ? (n.telegram.chats ? `<span class="pill ok">연결됨</span> 대화방 ${n.telegram.chats}곳` : '<span class="pill warn">대화방 필요</span> 봇에게 말을 건 뒤 「대화방 찾기」') : '<span class="pill">설정 안 됨</span> Railway 변수 NOTIFY_TELEGRAM_TOKEN 필요'}</td></tr>
+<tr><th>텔레그램</th><td>${n.telegram.token ? (n.telegram.chats ? `<span class="pill ok">연결됨</span> 대화방 ${n.telegram.chats}곳` : `<span class="pill warn">대화방 필요</span> ${n.bot && n.bot.username ? `<a href="https://t.me/${esc(n.bot.username)}" target="_blank" rel="noopener"><b>@${esc(n.bot.username)}</b> 봇 열기</a>에서 「시작」을 누른 뒤 아래 「텔레그램 대화방 찾기」` : '새로 만든 봇에게 말을 건 뒤 「텔레그램 대화방 찾기」'}`) + (n.bot && n.bot.error ? ` <span class="warn-t">봇 확인 실패: ${esc(n.bot.error)}</span>` : '') : '<span class="pill">설정 안 됨</span> Railway 변수 NOTIFY_TELEGRAM_TOKEN 필요'}</td></tr>
 <tr><th>메일</th><td>${n.mail.smtp ? `<span class="pill ok">보내는 계정 ${esc(n.mail.from)}</span>` : '<span class="pill">설정 안 됨</span> Railway 변수 SMTP_USER·SMTP_PASS(Gmail 앱 비밀번호) 필요'} ${n.mail.to.length ? `→ 받는 주소 ${esc(n.mail.to.join(', '))}` : ''}</td></tr>
 </tbody></table>
 <form class="form" id="nf"><div class="row"><label>텔레그램 대화방 ID <input name="chat" value="${esc(n.chat)}" placeholder="대화방 찾기로 채워집니다"></label><label>알림 받을 메일(쉼표로 여러 개) <input name="emailTo" value="${esc(n.emailTo)}" placeholder="비우면 사업자 이메일"></label></div>

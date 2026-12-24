@@ -154,7 +154,7 @@ router.post('/shop-settings', (req, res) => {
 });
 
 // ── 주문 알림(텔레그램·메일) ──
-router.get('/notify', (req, res) => { const { getSetting } = require('../db'); res.json({ ...require('../lib/notify').status(), chat: getSetting('notify_telegram_chat') || '', emailTo: getSetting('notify_email_to') || '', eventsRaw: getSetting('notify_events') || '' }); });
+router.get('/notify', async (req, res) => { const { getSetting } = require('../db'); const N = require('../lib/notify'); res.json({ ...N.status(), bot: await N.bot(), chat: getSetting('notify_telegram_chat') || '', emailTo: getSetting('notify_email_to') || '', eventsRaw: getSetting('notify_events') || '' }); });
 router.post('/notify', (req, res) => {
   const b = req.body || {};
   if ('chat' in b) setSetting('notify_telegram_chat', String(b.chat || '').split(',').map((s) => s.trim()).filter((s) => /^(-?\d{1,20}|@\w{5,32})$/.test(s)).join(','));
